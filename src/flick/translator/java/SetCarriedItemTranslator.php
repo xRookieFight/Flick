@@ -16,14 +16,20 @@ namespace flick\translator\java;
 use flick\protocol\PacketReader;
 use flick\session\GameSession;
 use flick\translator\JavaTranslator;
+use pocketmine\network\mcpe\protocol\MobEquipmentPacket;
+use pocketmine\network\mcpe\protocol\types\inventory\ContainerIds;
 
 final class SetCarriedItemTranslator implements JavaTranslator
 {
 	public function translate(GameSession $session, PacketReader $in) : void
 	{
 		$slot = $in->short();
-		if ($slot >= 0 && $slot < 9) {
-			$session->setHotbarSlot($slot);
+		$runtimeId = $session->getStartGame()?->actorRuntimeId;
+		if ($slot < 0 || $slot >= 9 || $runtimeId === null) {
+			return;
 		}
+		$session->setHotbarSlot($slot);
+		$item = $session->getInventory()->getHotbarItem($slot);
+		$session->getClient()->sendPacket(MobEquipmentPacket::create($runtimeId, $item, $slot, $slot, ContainerIds::INVENTORY));
 	}
 }

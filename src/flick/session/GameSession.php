@@ -29,8 +29,6 @@ use pocketmine\network\mcpe\protocol\StartGamePacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
 use pocketmine\network\mcpe\protocol\types\GameMode;
 use pocketmine\network\mcpe\protocol\types\inventory\HandSlot;
-use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
-use pocketmine\network\mcpe\protocol\types\inventory\ItemStackWrapper;
 use pocketmine\network\mcpe\protocol\types\inventory\PredictedResult;
 use pocketmine\network\mcpe\protocol\types\inventory\TriggerType;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionData;
@@ -69,6 +67,7 @@ final class GameSession implements BedrockPacketListener
 	private int $hotbarSlot = 0;
 	private ChunkTranslator $chunks;
 	private EntityTracker $entities;
+	private PlayerInventory $inventory;
 	/** @var string[] play packets that arrived while the client was still configuring */
 	private array $pending = [];
 	/** @var int[] block change sequences to acknowledge once the matching input went out */
@@ -85,6 +84,12 @@ final class GameSession implements BedrockPacketListener
 	{
 		$this->movement = new MovementState(Vector3::zero());
 		$this->entities = new EntityTracker($this);
+		$this->inventory = new PlayerInventory($this);
+	}
+
+	public function getInventory() : PlayerInventory
+	{
+		return $this->inventory;
 	}
 
 	public function getEntities() : EntityTracker
@@ -417,7 +422,7 @@ final class GameSession implements BedrockPacketListener
 			$face,
 			$this->hotbarSlot,
 			HandSlot::MAINHAND,
-			ItemStackWrapper::legacy(ItemStack::null()),
+			$this->inventory->getHotbarItem($this->hotbarSlot),
 			$this->movement->position->add(0, self::EYE_HEIGHT, 0),
 			$click,
 			0,
@@ -435,7 +440,7 @@ final class GameSession implements BedrockPacketListener
 			$action,
 			$this->hotbarSlot,
 			HandSlot::MAINHAND,
-			ItemStackWrapper::legacy(ItemStack::null()),
+			$this->inventory->getHotbarItem($this->hotbarSlot),
 			$this->movement->position->add(0, self::EYE_HEIGHT, 0),
 			Vector3::zero()
 		)));

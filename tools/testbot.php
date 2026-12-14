@@ -208,6 +208,28 @@ while (microtime(true) < $deadline && !feof($stream)) {
 			case JavaProtocol::PLAY_C_SYSTEM_CHAT:
 				echo "Chat: ", $in->nbt(), $in->bool() ? ' (action bar)' : '', "\n";
 				break;
+			case JavaProtocol::PLAY_C_CONTAINER_SET_SLOT:
+				$window = $in->varInt();
+				$in->varInt();
+				$slot = $in->short();
+				$count = $in->varInt();
+				echo "Window $window slot $slot: ", $count > 0 ? "item {$in->varInt()} x$count" : 'empty', "\n";
+				break;
+			case JavaProtocol::PLAY_C_CONTAINER_SET_CONTENT:
+				$window = $in->varInt();
+				$in->varInt();
+				$filled = [];
+				for ($n = $in->varInt(), $slot = 0; $slot < $n; ++$slot) {
+					$count = $in->varInt();
+					if ($count > 0) {
+						$filled[] = "$slot:{$in->varInt()}x$count";
+						for ($patch = $in->varInt() + $in->varInt(); $patch > 0; --$patch) {
+							throw new RuntimeException('Item components are not checked yet');
+						}
+					}
+				}
+				echo "Window $window content: ", $filled === [] ? 'empty' : implode(' ', $filled), "\n";
+				break;
 			case JavaProtocol::PLAY_C_COMMANDS:
 				$literals = [];
 				for ($n = $in->varInt(), $i = 0; $i < $n; ++$i) {
@@ -250,6 +272,9 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					break;
 				case 'command':
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CHAT_COMMAND))->string($arg));
+					break;
+				case 'hold':
+					$send((new PacketWriter(JavaProtocol::PLAY_S_SET_CARRIED_ITEM))->short((int) $arg));
 					break;
 				case 'break':
 				case 'place':
