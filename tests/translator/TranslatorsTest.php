@@ -19,7 +19,7 @@ use flick\translator\java\MovePlayerTranslator;
 use flick\translator\Translators;
 use PHPUnit\Framework\TestCase;
 use pocketmine\network\mcpe\protocol\LevelChunkPacket;
-use pocketmine\network\mcpe\protocol\TextPacket;
+use pocketmine\network\mcpe\protocol\SetTimePacket;
 
 final class TranslatorsTest extends TestCase
 {
@@ -39,6 +39,6 @@ final class TranslatorsTest extends TestCase
 		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_POS, $translator);
 
 		self::assertSame($translator, $translators->getJava(JavaProtocol::PLAY_S_MOVE_PLAYER_POS));
-		self::assertNull($translators->getBedrock(new TextPacket()));
+		self::assertNull($translators->getBedrock(new SetTimePacket()));
 	}
 }

@@ -199,11 +199,38 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				[$x, $y, $z] = $in->position();
 				echo "Block $x $y $z is now state ", $in->varInt(), "\n";
 				break;
+			case JavaProtocol::PLAY_C_PLAYER_ABILITIES:
+				printf("Abilities 0x%02x fly %.3f walk %.3f\n", $in->byte(), $in->float(), $in->float());
+				break;
 			case JavaProtocol::PLAY_C_BLOCK_CHANGED_ACK:
 				echo "Block change ", $in->varInt(), " acknowledged\n";
 				break;
 			case JavaProtocol::PLAY_C_SYSTEM_CHAT:
-				echo "Chat: ", $in->nbt(), "\n";
+				echo "Chat: ", $in->nbt(), $in->bool() ? ' (action bar)' : '', "\n";
+				break;
+			case JavaProtocol::PLAY_C_COMMANDS:
+				$literals = [];
+				for ($n = $in->varInt(), $i = 0; $i < $n; ++$i) {
+					$flags = $in->byte();
+					for ($c = $in->varInt(); $c > 0; --$c) {
+						$in->varInt();
+					}
+					if (($flags & 0x08) !== 0) {
+						$in->varInt();
+					}
+					if (($flags & 0x03) !== 0) {
+						$name = $in->string();
+						if (($flags & 0x03) === 1) {
+							$literals[] = $name;
+						}
+					}
+					if (($flags & 0x03) === 2) {
+						$in->varInt();
+						$in->varInt();
+					}
+				}
+				$in->varInt();
+				echo "Command tree with ", count($literals), " literals, first: ", implode(' ', array_slice($literals, 0, 8)), "\n";
 				break;
 			case JavaProtocol::PLAY_C_LEVEL_CHUNK_WITH_LIGHT:
 				$counts['chunks'] = ($counts['chunks'] ?? 0) + 1;

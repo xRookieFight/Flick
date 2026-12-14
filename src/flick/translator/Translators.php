@@ -14,6 +14,7 @@ declare(strict_types=1);
 namespace flick\translator;
 
 use flick\protocol\JavaProtocol;
+use flick\translator\bedrock\AvailableCommandsTranslator;
 use flick\translator\bedrock\ChunkRadiusUpdatedTranslator;
 use flick\translator\bedrock\CorrectPlayerMovePredictionTranslator;
 use flick\translator\bedrock\LevelChunkTranslator;
@@ -22,8 +23,12 @@ use flick\translator\bedrock\NetworkChunkPublisherUpdateTranslator;
 use flick\translator\bedrock\PlayStatusTranslator;
 use flick\translator\bedrock\SetPlayerGameTypeTranslator;
 use flick\translator\bedrock\StartGameTranslator;
+use flick\translator\bedrock\TextTranslator;
+use flick\translator\bedrock\UpdateAbilitiesTranslator;
 use flick\translator\bedrock\UpdateBlockTranslator;
 use flick\translator\java\AcceptTeleportationTranslator;
+use flick\translator\java\ChatCommandTranslator;
+use flick\translator\java\ChatTranslator;
 use flick\translator\java\MovePlayerTranslator as JavaMovePlayerTranslator;
 use flick\translator\java\PlayerAbilitiesTranslator;
 use flick\translator\java\PlayerActionTranslator;
@@ -32,6 +37,7 @@ use flick\translator\java\PlayerInputTranslator;
 use flick\translator\java\SetCarriedItemTranslator;
 use flick\translator\java\UseItemOnTranslator;
 use flick\translator\java\UseItemTranslator;
+use pocketmine\network\mcpe\protocol\AvailableCommandsPacket;
 use pocketmine\network\mcpe\protocol\ChunkRadiusUpdatedPacket;
 use pocketmine\network\mcpe\protocol\CorrectPlayerMovePredictionPacket;
 use pocketmine\network\mcpe\protocol\DataPacket;
@@ -41,6 +47,8 @@ use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\SetPlayerGameTypePacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
+use pocketmine\network\mcpe\protocol\TextPacket;
+use pocketmine\network\mcpe\protocol\UpdateAbilitiesPacket;
 use pocketmine\network\mcpe\protocol\UpdateBlockPacket;
 
 /**
@@ -66,6 +74,9 @@ final class Translators
 		$translators->registerBedrock(MovePlayerPacket::class, new MovePlayerTranslator());
 		$translators->registerBedrock(CorrectPlayerMovePredictionPacket::class, new CorrectPlayerMovePredictionTranslator());
 		$translators->registerBedrock(SetPlayerGameTypePacket::class, new SetPlayerGameTypeTranslator());
+		$translators->registerBedrock(UpdateAbilitiesPacket::class, new UpdateAbilitiesTranslator());
+		$translators->registerBedrock(TextPacket::class, new TextTranslator());
+		$translators->registerBedrock(AvailableCommandsPacket::class, new AvailableCommandsTranslator());
 
 		$translators->registerJava(JavaProtocol::PLAY_S_ACCEPT_TELEPORTATION, new AcceptTeleportationTranslator());
 		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_POS, new JavaMovePlayerTranslator(true, false));
@@ -79,6 +90,9 @@ final class Translators
 		$translators->registerJava(JavaProtocol::PLAY_S_PLAYER_ACTION, new PlayerActionTranslator());
 		$translators->registerJava(JavaProtocol::PLAY_S_USE_ITEM_ON, new UseItemOnTranslator());
 		$translators->registerJava(JavaProtocol::PLAY_S_USE_ITEM, new UseItemTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_CHAT, new ChatTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_CHAT_COMMAND, new ChatCommandTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_CHAT_COMMAND_SIGNED, new ChatCommandTranslator());
 
 		return $translators;
 	}
