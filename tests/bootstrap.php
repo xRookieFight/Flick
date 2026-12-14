@@ -8,5 +8,8 @@ if (!is_file($aquaRelay . '/vendor/autoload.php')) {
 	fwrite(STDERR, "AquaRelay not found at $aquaRelay, set AQUARELAY_PATH\n");
 	exit(1);
 }
-require $aquaRelay . '/vendor/autoload.php';
 require dirname(__DIR__) . '/vendor/autoload.php';
+$loader = require $aquaRelay . '/vendor/autoload.php';
+// AquaRelay ships its own PHPUnit, ours has to win
+$loader->unregister();
+$loader->register(false);
