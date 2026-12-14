@@ -317,6 +317,10 @@ while (microtime(true) < $deadline && !feof($stream)) {
 						? (new PacketWriter(JavaProtocol::PLAY_S_PLAYER_ACTION))->varInt(0)->position($x, $y, $z)->byte(1)->varInt(++$sequence)
 						: (new PacketWriter(JavaProtocol::PLAY_S_USE_ITEM_ON))->varInt(0)->position($x, $y, $z)->varInt(1)->float(0.5)->float(1)->float(0.5)->bool(false)->bool(false)->varInt(++$sequence));
 					break;
+				case 'click':
+					[$window, $slot, $button] = array_map('intval', explode(' ', $arg));
+					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLICK))->varInt($window)->varInt(0)->short($slot)->byte($button)->varInt(0)->varInt(0)->bool(false));
+					break;
 				case 'close':
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLOSE))->varInt((int) $arg));
 					break;

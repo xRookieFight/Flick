@@ -28,6 +28,7 @@ use flick\java\translator\clientbound\GameRulesChangedTranslator;
 use flick\java\translator\clientbound\InventoryContentTranslator;
 use flick\java\translator\clientbound\InventorySlotTranslator;
 use flick\java\translator\clientbound\ItemRegistryTranslator;
+use flick\java\translator\clientbound\ItemStackResponseTranslator;
 use flick\java\translator\clientbound\LevelChunkTranslator;
 use flick\java\translator\clientbound\MobEquipmentTranslator;
 use flick\java\translator\clientbound\MoveActorAbsoluteTranslator;
@@ -52,6 +53,7 @@ use flick\java\translator\serverbound\AttackTranslator;
 use flick\java\translator\serverbound\ChatCommandTranslator;
 use flick\java\translator\serverbound\ChatTranslator;
 use flick\java\translator\serverbound\ClientCommandTranslator;
+use flick\java\translator\serverbound\ContainerClickTranslator;
 use flick\java\translator\serverbound\ContainerCloseTranslator as JavaContainerCloseTranslator;
 use flick\java\translator\serverbound\MovePlayerTranslator as JavaMovePlayerTranslator;
 use flick\java\translator\serverbound\PlayerAbilitiesTranslator;
@@ -77,6 +79,7 @@ use pocketmine\network\mcpe\protocol\GameRulesChangedPacket;
 use pocketmine\network\mcpe\protocol\InventoryContentPacket;
 use pocketmine\network\mcpe\protocol\InventorySlotPacket;
 use pocketmine\network\mcpe\protocol\ItemRegistryPacket;
+use pocketmine\network\mcpe\protocol\ItemStackResponsePacket;
 use pocketmine\network\mcpe\protocol\LevelChunkPacket;
 use pocketmine\network\mcpe\protocol\MobEquipmentPacket;
 use pocketmine\network\mcpe\protocol\MoveActorAbsolutePacket;
@@ -144,6 +147,7 @@ final class Translators
 		$translators->registerBedrock(PlayerActionPacket::class, new PlayerActionTranslator());
 		$translators->registerBedrock(ContainerOpenPacket::class, new ContainerOpenTranslator());
 		$translators->registerBedrock(ContainerClosePacket::class, new ContainerCloseTranslator());
+		$translators->registerBedrock(ItemStackResponsePacket::class, new ItemStackResponseTranslator());
 
 		$translators->registerJava(JavaProtocol::PLAY_S_ACCEPT_TELEPORTATION, new AcceptTeleportationTranslator());
 		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_POS, new JavaMovePlayerTranslator(true, false));
@@ -165,6 +169,7 @@ final class Translators
 		$translators->registerJava(JavaProtocol::PLAY_S_SWING, new SwingTranslator());
 		$translators->registerJava(JavaProtocol::PLAY_S_CLIENT_COMMAND, new ClientCommandTranslator());
 		$translators->registerJava(JavaProtocol::PLAY_S_CONTAINER_CLOSE, new JavaContainerCloseTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_CONTAINER_CLICK, new ContainerClickTranslator());
 
 		return $translators;
 	}

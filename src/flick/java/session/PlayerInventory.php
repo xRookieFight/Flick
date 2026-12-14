@@ -15,12 +15,25 @@ namespace flick\java\session;
 
 use flick\java\protocol\JavaProtocol;
 use flick\java\protocol\PacketWriter;
+use pocketmine\network\mcpe\protocol\ItemStackRequestPacket;
 use pocketmine\network\mcpe\protocol\types\inventory\ContainerIds;
+use pocketmine\network\mcpe\protocol\types\inventory\ContainerUIIds;
+use pocketmine\network\mcpe\protocol\types\inventory\FullContainerName;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStackWrapper;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\DropStackRequestAction;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequest;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequestAction;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequestSlotInfo;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\PlaceStackRequestAction;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\SwapStackRequestAction;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\TakeStackRequestAction;
+use pocketmine\network\mcpe\protocol\types\inventory\stackresponse\ItemStackResponse;
 use pocketmine\network\mcpe\protocol\types\inventory\WindowTypes;
 use pocketmine\nbt\tag\CompoundTag;
 use function count;
+use function intdiv;
+use function min;
 
 /**
  * The player's own inventory as Bedrock sent it, shown to Java as window 0. Java slot layout there: 5-8 armor,
@@ -34,6 +47,10 @@ final class PlayerInventory
 	private const JAVA_ARMOR = 5;
 	private const JAVA_HOTBAR = 36;
 	private const JAVA_OFFHAND = 45;
+
+	private const CLICK_PICKUP = 0;
+	private const CLICK_OUTSIDE = -999;
+	private const DEFAULT_MAX_STACK = 64;
 
 	private const MENU_GENERIC_9X3 = 2;
 	private const MENU_GENERIC_9X6 = 5;
@@ -60,6 +77,10 @@ final class PlayerInventory
 	private int $openJavaWindow = 0;
 	private bool $screenSent = false;
 	private int $nextJavaWindow = 0;
+	private int $openSize = 0;
+	private int $nextRequestId = -1;
+	/** @var array<int, array<int, array{int, int, ItemStackWrapper}>> request id to the slots it changed, as they were */
+	private array $pendingRequests = [];
 
 	public function __construct(private readonly GameSession $session)
 	{
@@ -79,7 +100,9 @@ final class PlayerInventory
 	public function setContent(int $windowId, array $items) : void
 	{
 		if ($windowId === $this->openWindow) {
-			$this->sendContainer($items);
+			$this->items[$windowId] = $items;
+			$this->openSize = count($items);
+			$this->sendContainer();
 
 			return;
 		}
@@ -87,12 +110,15 @@ final class PlayerInventory
 			return;
 		}
 		$this->items[$windowId] = $items;
-		$this->sendContent();
+		if ($windowId !== ContainerIds::UI) {
+			$this->sendContent();
+		}
 	}
 
 	public function setSlot(int $windowId, int $slot, ItemStackWrapper $item) : void
 	{
 		if ($windowId === $this->openWindow) {
+			$this->items[$windowId][$slot] = $item;
 			if ($this->screenSent) {
 				$writer = (new PacketWriter(JavaProtocol::PLAY_C_CONTAINER_SET_SLOT))
 					->varInt($this->openJavaWindow)
@@ -103,11 +129,14 @@ final class PlayerInventory
 
 			return;
 		}
+		if (!self::isTracked($windowId)) {
+			return;
+		}
+		$this->items[$windowId][$slot] = $item;
 		$javaSlot = self::toJavaSlot($windowId, $slot);
 		if ($javaSlot === null) {
 			return;
 		}
-		$this->items[$windowId][$slot] = $item;
 		$writer = (new PacketWriter(JavaProtocol::PLAY_C_CONTAINER_SET_SLOT))
 			->varInt(self::JAVA_WINDOW)
 			->varInt(++$this->stateId)
@@ -138,7 +167,7 @@ final class PlayerInventory
 		for ($slot = 0; $slot < self::JAVA_SIZE; ++$slot) {
 			$this->writeItem($writer, $javaItems[$slot] ?? ItemStack::null());
 		}
-		$this->session->sendPlay($this->writeItem($writer, ItemStack::null()));
+		$this->session->sendPlay($this->writeItem($writer, $this->getItem(ContainerIds::UI, 0)->getItemStack()));
 	}
 
 	/**
@@ -170,6 +199,7 @@ final class PlayerInventory
 		if ($this->screenSent) {
 			$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_CONTAINER_CLOSE))->varInt($this->openJavaWindow));
 		}
+		unset($this->items[$this->openWindow]);
 		$this->openWindow = null;
 	}
 
@@ -184,20 +214,20 @@ final class PlayerInventory
 			return null;
 		}
 		$window = [$this->openWindow, $this->openWindowType];
+		unset($this->items[$this->openWindow]);
 		$this->openWindow = null;
 
 		return $window;
 	}
 
-	/**
-	 * @param ItemStackWrapper[] $items
-	 */
-	private function sendContainer(array $items) : void
+	private function sendContainer() : void
 	{
-		$size = count($items);
+		if ($this->openWindow === null) {
+			return;
+		}
 		if (!$this->screenSent) {
 			[$menu, $title] = self::CONTAINER_TITLES[$this->openWindowType];
-			if ($menu === self::MENU_GENERIC_9X3 && $size > 27) {
+			if ($menu === self::MENU_GENERIC_9X3 && $this->openSize > 27) {
 				[$menu, $title] = [self::MENU_GENERIC_9X6, 'container.chestDouble'];
 			}
 			$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_OPEN_SCREEN))
@@ -207,26 +237,198 @@ final class PlayerInventory
 			$this->screenSent = true;
 		}
 
-		$player = $this->items[ContainerIds::INVENTORY] ?? [];
 		$writer = (new PacketWriter(JavaProtocol::PLAY_C_CONTAINER_SET_CONTENT))
 			->varInt($this->openJavaWindow)
 			->varInt(++$this->stateId)
-			->varInt($size + 36);
-		foreach ($items as $item) {
-			$this->writeItem($writer, $item->getItemStack());
+			->varInt($this->openSize + 36);
+		for ($slot = 0; $slot < $this->openSize + 36; ++$slot) {
+			[$windowId, $bedrockSlot] = $this->toBedrockSlot($this->openJavaWindow, $slot) ?? [-1, 0];
+			$this->writeItem($writer, $this->getItem($windowId, $bedrockSlot)->getItemStack());
 		}
-		for ($slot = 9; $slot < 36; ++$slot) {
-			$this->writeItem($writer, ($player[$slot] ?? null)?->getItemStack() ?? ItemStack::null());
+		$this->session->sendPlay($this->writeItem($writer, $this->getItem(ContainerIds::UI, 0)->getItemStack()));
+	}
+
+	/**
+	 * Java predicts every click itself, Bedrock wants each move as a stack request. Only plain left and right clicks
+	 * and dropping from the cursor are translated, anything else gets undone by sending the real content back.
+	 */
+	public function click(int $javaWindow, int $javaSlot, int $button, int $mode) : void
+	{
+		$actions = $mode === self::CLICK_PICKUP && ($button === 0 || $button === 1) ? $this->pickup($javaWindow, $javaSlot, $button === 0) : null;
+		if ($actions === null) {
+			$this->resync();
+
+			return;
 		}
-		for ($slot = 0; $slot < 9; ++$slot) {
-			$this->writeItem($writer, ($player[$slot] ?? null)?->getItemStack() ?? ItemStack::null());
+		if ($actions[0] !== []) {
+			$this->session->getClient()->sendPacket(ItemStackRequestPacket::create([new ItemStackRequest($actions[1], $actions[0], [], 0)]));
 		}
-		$this->session->sendPlay($this->writeItem($writer, ItemStack::null()));
+	}
+
+	/**
+	 * @return array{ItemStackRequestAction[], int}|null
+	 */
+	private function pickup(int $javaWindow, int $javaSlot, bool $left) : ?array
+	{
+		$requestId = $this->nextRequestId;
+		$cursor = $this->getItem(ContainerIds::UI, 0);
+		$cursorStack = $cursor->getItemStack();
+		$cursorInfo = new ItemStackRequestSlotInfo(new FullContainerName(ContainerUIIds::CURSOR), 0, $cursor->getStackId());
+
+		if ($javaSlot === self::CLICK_OUTSIDE) {
+			if ($cursorStack->isNull()) {
+				return [[], $requestId];
+			}
+			$count = $left ? $cursorStack->getCount() : 1;
+			$this->begin($requestId, [[ContainerIds::UI, 0]]);
+			$this->setLocal(ContainerIds::UI, 0, self::withCount($cursorStack, $cursorStack->getCount() - $count), $cursor->getStackId());
+
+			return [[new DropStackRequestAction($count, $cursorInfo, false)], $requestId];
+		}
+
+		$target = $this->toBedrockSlot($javaWindow, $javaSlot);
+		if ($target === null) {
+			return null;
+		}
+		[$windowId, $slot, $uiContainer] = $target;
+		$item = $this->getItem($windowId, $slot);
+		$stack = $item->getItemStack();
+		$info = new ItemStackRequestSlotInfo(new FullContainerName($uiContainer), $slot, $item->getStackId());
+		$this->begin($requestId, [[ContainerIds::UI, 0], [$windowId, $slot]]);
+
+		if ($cursorStack->isNull()) {
+			if ($stack->isNull()) {
+				return [[], $requestId];
+			}
+			$count = $left ? $stack->getCount() : $stack->getCount() - intdiv($stack->getCount(), 2);
+			$this->setLocal(ContainerIds::UI, 0, self::withCount($stack, $count), $requestId);
+			$this->setLocal($windowId, $slot, self::withCount($stack, $stack->getCount() - $count), $item->getStackId());
+
+			return [[new TakeStackRequestAction($count, $info, $cursorInfo)], $requestId];
+		}
+		if ($stack->isNull() || $stack->equalsWithoutCount($cursorStack)) {
+			$space = self::DEFAULT_MAX_STACK - ($stack->isNull() ? 0 : $stack->getCount());
+			$count = min($left ? $cursorStack->getCount() : 1, $space);
+			if ($count <= 0) {
+				return null;
+			}
+			$this->setLocal($windowId, $slot, self::withCount($cursorStack, ($stack->isNull() ? 0 : $stack->getCount()) + $count), $stack->isNull() ? $requestId : $item->getStackId());
+			$this->setLocal(ContainerIds::UI, 0, self::withCount($cursorStack, $cursorStack->getCount() - $count), $cursor->getStackId());
+
+			return [[new PlaceStackRequestAction($count, $cursorInfo, $info)], $requestId];
+		}
+		$this->setLocal($windowId, $slot, $cursorStack, $cursor->getStackId());
+		$this->setLocal(ContainerIds::UI, 0, $stack, $item->getStackId());
+
+		return [[new SwapStackRequestAction($cursorInfo, $info)], $requestId];
+	}
+
+	/**
+	 * @param array<int, array{int, int}> $slots
+	 */
+	private function begin(int $requestId, array $slots) : void
+	{
+		$this->nextRequestId -= 2;
+		foreach ($slots as [$windowId, $slot]) {
+			$this->pendingRequests[$requestId][] = [$windowId, $slot, $this->getItem($windowId, $slot)];
+		}
+	}
+
+	/**
+	 * Takes the stack ids the server gave out, or rolls the slots back when it said no.
+	 */
+	public function onStackResponse(ItemStackResponse $response) : void
+	{
+		$before = $this->pendingRequests[$response->getRequestId()] ?? null;
+		unset($this->pendingRequests[$response->getRequestId()]);
+		if ($response->getResult() !== ItemStackResponse::RESULT_OK) {
+			foreach ($before ?? [] as [$windowId, $slot, $item]) {
+				$this->items[$windowId][$slot] = $item;
+			}
+			$this->resync();
+
+			return;
+		}
+		foreach ($response->getContainerInfos() ?? [] as $container) {
+			foreach ($container->getSlots() as $info) {
+				$location = $this->fromUiSlot($container->getContainerName()->getContainerId(), $info->getSlot());
+				if ($location === null) {
+					continue;
+				}
+				[$windowId, $slot] = $location;
+				$stack = $this->getItem($windowId, $slot)->getItemStack();
+				$this->setLocal($windowId, $slot, self::withCount($stack, $info->getCount()), $info->getItemStackId() ?? 0);
+			}
+		}
+	}
+
+	private function resync() : void
+	{
+		$this->sendContent();
+		$this->sendContainer();
+	}
+
+	private function getItem(int $windowId, int $slot) : ItemStackWrapper
+	{
+		return $this->items[$windowId][$slot] ?? new ItemStackWrapper(0, ItemStack::null());
+	}
+
+	private function setLocal(int $windowId, int $slot, ItemStack $stack, int $stackId) : void
+	{
+		$this->items[$windowId][$slot] = $stack->isNull() ? new ItemStackWrapper(0, ItemStack::null()) : new ItemStackWrapper($stackId, $stack);
+	}
+
+	private static function withCount(ItemStack $stack, int $count) : ItemStack
+	{
+		return $count <= 0 ? ItemStack::null() : new ItemStack($stack->getId(), $stack->getMeta(), $count, $stack->getBlockRuntimeId(), $stack->getRawExtraData());
+	}
+
+	/**
+	 * Java slot to Bedrock window, slot and the UI container name stack requests use.
+	 *
+	 * @return array{int, int, int}|null
+	 */
+	private function toBedrockSlot(int $javaWindow, int $javaSlot) : ?array
+	{
+		if ($javaWindow === self::JAVA_WINDOW) {
+			return match (true) {
+				$javaSlot >= self::JAVA_ARMOR && $javaSlot < self::JAVA_ARMOR + 4 => [ContainerIds::ARMOR, $javaSlot - self::JAVA_ARMOR, ContainerUIIds::ARMOR],
+				$javaSlot >= 9 && $javaSlot < self::JAVA_HOTBAR => [ContainerIds::INVENTORY, $javaSlot, ContainerUIIds::INVENTORY],
+				$javaSlot >= self::JAVA_HOTBAR && $javaSlot < self::JAVA_HOTBAR + 9 => [ContainerIds::INVENTORY, $javaSlot - self::JAVA_HOTBAR, ContainerUIIds::HOTBAR],
+				$javaSlot === self::JAVA_OFFHAND => [ContainerIds::OFFHAND, 0, ContainerUIIds::OFFHAND],
+				default => null,
+			};
+		}
+		if ($this->openWindow === null || $javaWindow !== $this->openJavaWindow || $javaSlot < 0) {
+			return null;
+		}
+
+		return match (true) {
+			$javaSlot < $this->openSize => [$this->openWindow, $javaSlot, ContainerUIIds::LEVEL_ENTITY],
+			$javaSlot < $this->openSize + 27 => [ContainerIds::INVENTORY, $javaSlot - $this->openSize + 9, ContainerUIIds::INVENTORY],
+			$javaSlot < $this->openSize + 36 => [ContainerIds::INVENTORY, $javaSlot - $this->openSize - 27, ContainerUIIds::HOTBAR],
+			default => null,
+		};
+	}
+
+	/**
+	 * @return array{int, int}|null
+	 */
+	private function fromUiSlot(int $uiContainer, int $slot) : ?array
+	{
+		return match ($uiContainer) {
+			ContainerUIIds::HOTBAR, ContainerUIIds::INVENTORY, ContainerUIIds::COMBINED_HOTBAR_AND_INVENTORY => [ContainerIds::INVENTORY, $slot],
+			ContainerUIIds::ARMOR => [ContainerIds::ARMOR, $slot],
+			ContainerUIIds::OFFHAND => [ContainerIds::OFFHAND, $slot],
+			ContainerUIIds::CURSOR => [ContainerIds::UI, 0],
+			ContainerUIIds::LEVEL_ENTITY => $this->openWindow === null ? null : [$this->openWindow, $slot],
+			default => null,
+		};
 	}
 
 	private static function isTracked(int $windowId) : bool
 	{
-		return $windowId === ContainerIds::INVENTORY || $windowId === ContainerIds::ARMOR || $windowId === ContainerIds::OFFHAND;
+		return $windowId === ContainerIds::INVENTORY || $windowId === ContainerIds::ARMOR || $windowId === ContainerIds::OFFHAND || $windowId === ContainerIds::UI;
 	}
 
 	public static function toJavaSlot(int $windowId, int $slot) : ?int
