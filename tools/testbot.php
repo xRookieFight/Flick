@@ -1,0 +1,169 @@
+<?php
+
+/*
+ * Flick, Java Edition support for AquaRelay
+ * Copyright (C) 2026 xRookieFight
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ */
+
+declare(strict_types=1);
+
+/**
+ * Bare bones Java client for poking a running Flick in offline mode. It logs in, answers what it must and prints
+ * what the server sends.
+ *
+ * php tools/testbot.php [host] [port] [name] [seconds] [actions]
+ * actions is a comma separated list run once the player spawned, e.g. "walk,chat:hello,break"
+ */
+
+use flick\network\JavaConnection;
+use flick\protocol\JavaProtocol;
+use flick\protocol\PacketReader;
+use flick\protocol\PacketWriter;
+use flick\protocol\VarInt;
+
+require dirname(__DIR__) . '/vendor/autoload.php';
+$aquaRelay = getenv('AQUARELAY_PATH') ?: dirname(__DIR__, 3) . '/AquaRelay';
+$loader = require $aquaRelay . '/vendor/autoload.php';
+$loader->unregister();
+$loader->register(false);
+
+$host = $argv[1] ?? '127.0.0.1';
+$port = (int) ($argv[2] ?? 25565);
+$name = $argv[3] ?? 'FlickBot';
+$seconds = (float) ($argv[4] ?? 10);
+$actions = isset($argv[5]) && $argv[5] !== '' ? explode(',', $argv[5]) : [];
+
+$stream = @stream_socket_client("tcp://$host:$port", $errno, $error, 5);
+if ($stream === false) {
+	fwrite(STDERR, "Connect failed: $error\n");
+	exit(1);
+}
+$socket = socket_import_stream($stream);
+$connection = new JavaConnection($socket, 1);
+
+$send = static function (PacketWriter $packet) use ($connection, $stream) : void {
+	$connection->queue($packet->getData());
+	fwrite($stream, $connection->getOutput());
+	$connection->consumeOutput(strlen($connection->getOutput()));
+};
+
+$send((new PacketWriter(JavaProtocol::HANDSHAKE_INTENTION))->varInt(JavaProtocol::VERSION)->string($host)->short($port)->varInt(JavaProtocol::INTENT_LOGIN));
+$send((new PacketWriter(JavaProtocol::LOGIN_S_HELLO))->string($name)->uuid(\Ramsey\Uuid\Uuid::uuid4()));
+
+$state = 'login';
+$counts = [];
+$position = null;
+$deadline = microtime(true) + $seconds;
+$actionsDone = false;
+stream_set_timeout($stream, 0, 200000);
+
+while (microtime(true) < $deadline && !feof($stream)) {
+	$data = fread($stream, 65536);
+	if ($data === false || $data === '') {
+		continue;
+	}
+	$unwrapLater = false;
+	foreach ($connection->receive($data) as $packet) {
+		if ($unwrapLater) {
+			// framed before we knew about compression, so the data length is still in front
+			$offset = 0;
+			$size = VarInt::read($packet, $offset);
+			$packet = $size === 0 ? substr($packet, $offset) : zlib_decode(substr($packet, $offset));
+		}
+		$in = new PacketReader($packet);
+		$id = $in->varInt();
+		$key = "$state:0x" . dechex($id);
+		$counts[$key] = ($counts[$key] ?? 0) + 1;
+
+		if ($state === 'login') {
+			switch ($id) {
+				case JavaProtocol::LOGIN_C_DISCONNECT:
+					echo "Kicked while logging in: ", $in->string(), "\n";
+					exit(1);
+				case JavaProtocol::LOGIN_C_COMPRESSION:
+					$connection->setCompressionThreshold($in->varInt());
+					$unwrapLater = true;
+					break;
+				case JavaProtocol::LOGIN_C_FINISHED:
+					echo "Logged in as ", $in->uuid()->toString(), "\n";
+					$send(new PacketWriter(JavaProtocol::LOGIN_S_ACKNOWLEDGED));
+					$state = 'config';
+					$send((new PacketWriter(JavaProtocol::CONFIG_S_CLIENT_INFORMATION))
+						->string('en_us')->byte(6)->varInt(0)->bool(true)->byte(0x7f)->varInt(1)->bool(false)->bool(true)->varInt(0));
+					break;
+			}
+			continue;
+		}
+		if ($state === 'config') {
+			switch ($id) {
+				case JavaProtocol::CONFIG_C_DISCONNECT:
+					echo "Kicked in configuration: ", $in->nbt(), "\n";
+					exit(1);
+				case JavaProtocol::CONFIG_C_KEEP_ALIVE:
+					$send((new PacketWriter(JavaProtocol::CONFIG_S_KEEP_ALIVE))->long($in->long()));
+					break;
+				case JavaProtocol::CONFIG_C_FINISH:
+					echo "Configuration done\n";
+					$send(new PacketWriter(JavaProtocol::CONFIG_S_FINISH));
+					$state = 'play';
+					break;
+			}
+			continue;
+		}
+		switch ($id) {
+			case JavaProtocol::PLAY_C_DISCONNECT:
+				echo "Kicked: ", $in->nbt(), "\n";
+				break 3;
+			case JavaProtocol::PLAY_C_KEEP_ALIVE:
+				$send((new PacketWriter(JavaProtocol::PLAY_S_KEEP_ALIVE))->long($in->long()));
+				break;
+			case JavaProtocol::PLAY_C_LOGIN:
+				echo "Joined world, entity id ", $in->int(), "\n";
+				break;
+			case JavaProtocol::PLAY_C_PLAYER_POSITION:
+				$teleport = $in->varInt();
+				$position = [$in->double(), $in->double(), $in->double()];
+				printf("Teleported to %.2f %.2f %.2f\n", ...$position);
+				$send((new PacketWriter(JavaProtocol::PLAY_S_ACCEPT_TELEPORTATION))->varInt($teleport));
+				break;
+			case JavaProtocol::PLAY_C_SYSTEM_CHAT:
+				echo "Chat: ", $in->nbt(), "\n";
+				break;
+			case JavaProtocol::PLAY_C_LEVEL_CHUNK_WITH_LIGHT:
+				$counts['chunks'] = ($counts['chunks'] ?? 0) + 1;
+				break;
+		}
+	}
+
+	if (!$actionsDone && $state === 'play' && $position !== null && ($counts['chunks'] ?? 0) > 0) {
+		$actionsDone = true;
+		$send(new PacketWriter(JavaProtocol::PLAY_S_PLAYER_LOADED));
+		foreach ($actions as $action) {
+			[$verb, $arg] = array_pad(explode(':', $action, 2), 2, '');
+			switch ($verb) {
+				case 'chat':
+					$send((new PacketWriter(JavaProtocol::PLAY_S_CHAT))->string($arg)->long((int) (microtime(true) * 1000))->long(0)->bool(false)->varInt(0)->put("\x00\x00\x00")->byte(0));
+					break;
+				case 'command':
+					$send((new PacketWriter(JavaProtocol::PLAY_S_CHAT_COMMAND))->string($arg));
+					break;
+				case 'walk':
+					for ($i = 1; $i <= 20; ++$i) {
+						$send((new PacketWriter(JavaProtocol::PLAY_S_MOVE_PLAYER_POS))->double($position[0] + $i * 0.2)->double($position[1])->double($position[2])->byte(1));
+						usleep(50000);
+					}
+					break;
+			}
+		}
+	}
+}
+
+ksort($counts);
+echo "Received:\n";
+foreach ($counts as $key => $count) {
+	echo "  $key x$count\n";
+}
