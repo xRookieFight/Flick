@@ -19,11 +19,11 @@ declare(strict_types=1);
  * actions is a comma separated list run once the player spawned, e.g. "walk,chat:hello,break:1 2 3,place:1 2 3"
  */
 
-use flick\network\JavaConnection;
-use flick\protocol\JavaProtocol;
-use flick\protocol\PacketReader;
-use flick\protocol\PacketWriter;
-use flick\protocol\VarInt;
+use flick\java\network\JavaConnection;
+use flick\java\protocol\JavaProtocol;
+use flick\java\protocol\PacketReader;
+use flick\java\protocol\PacketWriter;
+use flick\java\protocol\VarInt;
 
 require dirname(__DIR__) . '/vendor/autoload.php';
 $aquaRelay = getenv('AQUARELAY_PATH') ?: dirname(__DIR__, 3) . '/AquaRelay';

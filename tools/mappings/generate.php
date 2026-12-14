@@ -378,7 +378,7 @@ $aquaRelay = getenv('AQUARELAY_PATH') ?: dirname(__DIR__, 4) . '/AquaRelay';
 require $aquaRelay . '/vendor/autoload.php';
 $data = $argv[1] . '/src/main/resources/assets/viabedrock/data';
 $bedrock = $argv[2];
-$output = $argv[3] ?? dirname(__DIR__, 2) . '/resources/mappings';
+$output = $argv[3] ?? dirname(__DIR__, 2) . '/resources/java/mappings';
 if (!is_dir($output) && !mkdir($output, 0777, true)) {
 	throw new RuntimeException("Could not create $output");
 }

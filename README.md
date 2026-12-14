@@ -9,6 +9,14 @@ Status: work in progress.
 * Java Edition 26.2 (protocol 776)
 * Every Bedrock version AquaRelay accepts on the backend side
 
+## Layout
+
+Flick is split so more clients than Java Edition can be added later.
+
+* flick\bedrock: the Bedrock side every edition shares. A virtual session inside the proxy, movement input and Bedrock chunk decoding.
+* flick\edition\Edition: what an edition implements. Flick starts every edition whose config section is enabled.
+* flick\java: Java Edition, with its network, protocol, mappings, session state and the translators between both protocols.
+
 ## Building
 
 ```

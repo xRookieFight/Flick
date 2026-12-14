@@ -1,0 +1,191 @@
+<?php
+
+/*
+ * Flick, Java Edition support for AquaRelay
+ * Copyright (C) 2026 xRookieFight
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ */
+
+declare(strict_types=1);
+
+namespace flick\java;
+
+use aquarelay\ProxyServer;
+use aquarelay\utils\MainLogger;
+use flick\edition\Edition;
+use flick\Flick;
+use flick\java\auth\JavaAuthUtils;
+use flick\java\mapping\BiomeMapper;
+use flick\java\mapping\BlockMapper;
+use flick\java\mapping\EntityMapper;
+use flick\java\mapping\ItemMapper;
+use flick\java\network\JavaNetworkInterface;
+use flick\java\protocol\JavaProtocol;
+use flick\java\session\JavaRegistries;
+use flick\java\session\JavaSession;
+use flick\java\translator\Translators;
+use function count;
+use function is_string;
+
+/**
+ * Java Edition clients over TCP, configured by the java section of the config.
+ */
+final class JavaEdition implements Edition
+{
+	private ?JavaNetworkInterface $network = null;
+	private JavaRegistries $registries;
+	private BlockMapper $blocks;
+	private ItemMapper $items;
+	private EntityMapper $entities;
+	private BiomeMapper $biomes;
+	private Translators $translators;
+	private \OpenSSLAsymmetricKey $privateKey;
+	private string $publicKeyDer;
+	private bool $onlineMode;
+	private int $compressionThreshold;
+	private string $motd;
+	private string $address;
+	private int $port;
+
+	/**
+	 * @param array<string, mixed> $config
+	 */
+	public function __construct(private readonly Flick $flick, array $config)
+	{
+		$this->onlineMode = (bool) ($config['online-mode'] ?? true);
+		$this->compressionThreshold = (int) ($config['compression-threshold'] ?? 256);
+		$motd = $config['motd'] ?? '';
+		$this->motd = is_string($motd) && $motd !== '' ? $motd : $flick->getServer()->getMotd();
+		$this->address = (string) ($config['address'] ?? '0.0.0.0');
+		$this->port = (int) ($config['port'] ?? 25565);
+
+		$resources = $flick->getResourcePath() . '/java';
+		$this->registries = new JavaRegistries($resources);
+		$this->blocks = BlockMapper::load($resources . '/mappings');
+		$this->items = ItemMapper::load($resources . '/mappings');
+		$this->entities = EntityMapper::load($resources . '/mappings');
+		$this->biomes = BiomeMapper::load($resources . '/mappings');
+		$this->translators = Translators::createDefault();
+		[$this->privateKey, $this->publicKeyDer] = JavaAuthUtils::generateKeyPair();
+	}
+
+	public function getName() : string
+	{
+		return 'Java Edition ' . JavaProtocol::VERSION_NAME;
+	}
+
+	public function start() : void
+	{
+		$this->network = new JavaNetworkInterface($this, $this->getServer(), $this->address, $this->port);
+		try {
+			$this->network->start();
+		} catch (\RuntimeException $e) {
+			$this->network = null;
+			throw new \RuntimeException("Failed to listen on $this->address:$this->port: {$e->getMessage()}", 0, $e);
+		}
+
+		if ($this->getServer()->getConfig()->getGameSettings()->getXboxAuth()) {
+			$this->getLogger()->notice('Flick: Xbox Live authentication is on in AquaRelay, it only applies to Bedrock players. Java players are checked with Mojang' . ($this->onlineMode ? '' : ', but online-mode is off in Flick'));
+		}
+		$this->getLogger()->info("Flick: {$this->getName()} clients can join on $this->address:$this->port");
+	}
+
+	public function shutdown() : void
+	{
+		$this->network?->shutdown();
+		$this->network = null;
+	}
+
+	public function tick(float $now) : void
+	{
+		foreach ($this->getSessions() as $session) {
+			$session->tick($now);
+		}
+	}
+
+	public function getPlayerCount() : int
+	{
+		return count($this->getSessions());
+	}
+
+	/**
+	 * @return array<int, JavaSession>
+	 */
+	public function getSessions() : array
+	{
+		return $this->network?->getSessions() ?? [];
+	}
+
+	public function getFlick() : Flick
+	{
+		return $this->flick;
+	}
+
+	public function getServer() : ProxyServer
+	{
+		return $this->flick->getServer();
+	}
+
+	public function getLogger() : MainLogger
+	{
+		return $this->flick->getLogger();
+	}
+
+	public function getRegistries() : JavaRegistries
+	{
+		return $this->registries;
+	}
+
+	public function getBlockMapper() : BlockMapper
+	{
+		return $this->blocks;
+	}
+
+	public function getItemMapper() : ItemMapper
+	{
+		return $this->items;
+	}
+
+	public function getEntityMapper() : EntityMapper
+	{
+		return $this->entities;
+	}
+
+	public function getBiomeMapper() : BiomeMapper
+	{
+		return $this->biomes;
+	}
+
+	public function getTranslators() : Translators
+	{
+		return $this->translators;
+	}
+
+	public function getPrivateKey() : \OpenSSLAsymmetricKey
+	{
+		return $this->privateKey;
+	}
+
+	public function getPublicKeyDer() : string
+	{
+		return $this->publicKeyDer;
+	}
+
+	public function isOnlineMode() : bool
+	{
+		return $this->onlineMode;
+	}
+
+	public function getCompressionThreshold() : int
+	{
+		return $this->compressionThreshold;
+	}
+
+	public function getMotd() : string
+	{
+		return $this->motd;
+	}
+}
