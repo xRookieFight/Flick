@@ -37,6 +37,7 @@ use pocketmine\network\mcpe\protocol\types\inventory\WindowTypes;
 use pocketmine\nbt\tag\CompoundTag;
 use function array_map;
 use function count;
+use function in_array;
 use function intdiv;
 use function min;
 use function range;
@@ -57,6 +58,13 @@ final class PlayerInventory
 	private const CLICK_PICKUP = 0;
 	private const CLICK_QUICK_MOVE = 1;
 	private const CLICK_SWAP = 2;
+	private const CLICK_QUICK_CRAFT = 5;
+	private const CLICK_PICKUP_ALL = 6;
+	private const DRAG_START = 0;
+	private const DRAG_ADD = 1;
+	private const DRAG_END = 2;
+	private const DRAG_SPLIT = 0;
+	private const DRAG_ONE_EACH = 1;
 	private const SWAP_OFFHAND = 40;
 	private const CLICK_OUTSIDE = -999;
 	private const DEFAULT_MAX_STACK = 64;
@@ -94,6 +102,9 @@ final class PlayerInventory
 	private array $creativeItems = [];
 	/** @var array<int, CreativeItemEntry>|null Java item id to the first creative entry giving it, built on first use */
 	private ?array $creativeByJava = null;
+	private ?int $dragType = null;
+	/** @var int[] Java slots of the drag going on */
+	private array $dragSlots = [];
 
 	public function __construct(private readonly GameSession $session)
 	{
@@ -272,6 +283,8 @@ final class PlayerInventory
 			$mode === self::CLICK_PICKUP && ($button === 0 || $button === 1) => $this->pickup($javaWindow, $javaSlot, $button === 0),
 			$mode === self::CLICK_QUICK_MOVE => $this->quickMove($javaWindow, $javaSlot),
 			$mode === self::CLICK_SWAP => $this->swap($javaWindow, $javaSlot, $button),
+			$mode === self::CLICK_PICKUP_ALL && $button === 0 => $this->pickupAll($javaWindow, $javaSlot),
+			$mode === self::CLICK_QUICK_CRAFT => $this->drag($javaWindow, $javaSlot, $button),
 			default => null,
 		};
 		if ($actions === null) {
@@ -416,6 +429,134 @@ final class PlayerInventory
 		}
 
 		return $javaSlot < $this->openSize ? range($this->openSize + 35, $this->openSize) : range(0, $this->openSize - 1);
+	}
+
+	/**
+	 * Double click, pulls matching items into the cursor. Like Java, partial stacks go first.
+	 *
+	 * @return array{ItemStackRequestAction[], int}|null
+	 */
+	private function pickupAll(int $javaWindow, int $javaSlot) : ?array
+	{
+		$requestId = $this->nextRequestId;
+		$cursor = $this->getItem(ContainerIds::UI, 0);
+		$cursorStack = $cursor->getItemStack();
+		if ($cursorStack->isNull()) {
+			return [[], $requestId];
+		}
+		$slots = $javaWindow === self::JAVA_WINDOW ? range(9, self::JAVA_HOTBAR + 8) : range(0, $this->openSize + 35);
+		$locations = [];
+		foreach ($slots as $slot) {
+			$location = $slot === $javaSlot ? null : $this->toBedrockSlot($javaWindow, $slot);
+			if ($location !== null) {
+				$locations[] = $location;
+			}
+		}
+		$this->begin($requestId, [[ContainerIds::UI, 0], ...array_map(static fn(array $l) : array => [$l[0], $l[1]], $locations)]);
+
+		$cursorInfo = new ItemStackRequestSlotInfo(new FullContainerName(ContainerUIIds::CURSOR), 0, $cursor->getStackId());
+		$count = $cursorStack->getCount();
+		$actions = [];
+		foreach ([false, true] as $fullPass) {
+			foreach ($locations as [$windowId, $slot, $uiContainer]) {
+				if ($count >= self::DEFAULT_MAX_STACK) {
+					break 2;
+				}
+				$item = $this->getItem($windowId, $slot);
+				$stack = $item->getItemStack();
+				if ($stack->isNull() || !$stack->equalsWithoutCount($cursorStack) || ($stack->getCount() >= self::DEFAULT_MAX_STACK) !== $fullPass) {
+					continue;
+				}
+				$take = min($stack->getCount(), self::DEFAULT_MAX_STACK - $count);
+				$actions[] = new TakeStackRequestAction($take, new ItemStackRequestSlotInfo(new FullContainerName($uiContainer), $slot, $item->getStackId()), $cursorInfo);
+				$this->setLocal($windowId, $slot, self::withCount($stack, $stack->getCount() - $take), $item->getStackId());
+				$count += $take;
+			}
+		}
+		if ($actions === []) {
+			return [[], $requestId];
+		}
+		$this->setLocal(ContainerIds::UI, 0, self::withCount($cursorStack, $count), $cursor->getStackId());
+
+		return [$actions, $requestId];
+	}
+
+	/**
+	 * Dragging the cursor over slots. Java sends a start, one packet per slot and an end, only the end moves items.
+	 * The button holds the drag type in its upper bits and the stage in the lower two.
+	 *
+	 * @return array{ItemStackRequestAction[], int}|null
+	 */
+	private function drag(int $javaWindow, int $javaSlot, int $button) : ?array
+	{
+		$requestId = $this->nextRequestId;
+		$type = $button >> 2;
+		$stage = $button & 3;
+		if ($stage === self::DRAG_START) {
+			$this->dragType = $type;
+			$this->dragSlots = [];
+
+			return [[], $requestId];
+		}
+		if ($this->dragType !== $type || ($type !== self::DRAG_SPLIT && $type !== self::DRAG_ONE_EACH)) {
+			$this->dragType = null;
+
+			return $stage === self::DRAG_END ? null : [[], $requestId];
+		}
+		if ($stage === self::DRAG_ADD) {
+			if (!in_array($javaSlot, $this->dragSlots, true)) {
+				$this->dragSlots[] = $javaSlot;
+			}
+
+			return [[], $requestId];
+		}
+
+		$slots = $this->dragSlots;
+		$this->dragType = null;
+		$this->dragSlots = [];
+		$cursor = $this->getItem(ContainerIds::UI, 0);
+		$cursorStack = $cursor->getItemStack();
+		if ($cursorStack->isNull() || $slots === []) {
+			return [[], $requestId];
+		}
+		$each = $type === self::DRAG_SPLIT ? intdiv($cursorStack->getCount(), count($slots)) : 1;
+		if ($each <= 0) {
+			return null;
+		}
+		$locations = [];
+		foreach ($slots as $slot) {
+			$location = $this->toBedrockSlot($javaWindow, $slot);
+			if ($location === null) {
+				return null;
+			}
+			$locations[] = $location;
+		}
+		$this->begin($requestId, [[ContainerIds::UI, 0], ...array_map(static fn(array $l) : array => [$l[0], $l[1]], $locations)]);
+
+		$cursorInfo = new ItemStackRequestSlotInfo(new FullContainerName(ContainerUIIds::CURSOR), 0, $cursor->getStackId());
+		$left = $cursorStack->getCount();
+		$actions = [];
+		foreach ($locations as [$windowId, $slot, $uiContainer]) {
+			$item = $this->getItem($windowId, $slot);
+			$stack = $item->getItemStack();
+			if (!$stack->isNull() && !$stack->equalsWithoutCount($cursorStack)) {
+				continue;
+			}
+			$current = $stack->isNull() ? 0 : $stack->getCount();
+			$count = min($each, $left, self::DEFAULT_MAX_STACK - $current);
+			if ($count <= 0) {
+				continue;
+			}
+			$actions[] = new PlaceStackRequestAction($count, $cursorInfo, new ItemStackRequestSlotInfo(new FullContainerName($uiContainer), $slot, $item->getStackId()));
+			$this->setLocal($windowId, $slot, self::withCount($cursorStack, $current + $count), $stack->isNull() ? $requestId : $item->getStackId());
+			$left -= $count;
+		}
+		if ($actions === []) {
+			return null;
+		}
+		$this->setLocal(ContainerIds::UI, 0, self::withCount($cursorStack, $left), $cursor->getStackId());
+
+		return [$actions, $requestId];
 	}
 
 	/**
