@@ -16,13 +16,23 @@ namespace flick\java\session;
 use flick\java\protocol\JavaProtocol;
 use flick\java\protocol\PacketWriter;
 use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use Ramsey\Uuid\UuidInterface;
+use function count;
 
 /**
  * Hands out Java entity ids for Bedrock actors and keeps their last position, MoveActorDelta leaves fields out.
  */
 final class EntityTracker
 {
+	public const SLOT_MAINHAND = 0;
+	public const SLOT_OFFHAND = 1;
+	public const SLOT_FEET = 2;
+	public const SLOT_LEGS = 3;
+	public const SLOT_CHEST = 4;
+	public const SLOT_HEAD = 5;
+	public const SLOT_BODY = 6;
+
 	/** Java entity id 1 is our own player. */
 	private int $nextJavaId = 2;
 	/** @var array<int, TrackedEntity> by runtime id */
@@ -101,6 +111,24 @@ final class EntityTracker
 			$entity->headYaw = $headYaw;
 			$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_ROTATE_HEAD))->varInt($entity->javaId)->angle($headYaw));
 		}
+	}
+
+	/**
+	 * @param array<int, ItemStack> $items by Java equipment slot
+	 */
+	public function setEquipment(TrackedEntity $entity, array $items) : void
+	{
+		if (count($items) === 0) {
+			return;
+		}
+		$writer = (new PacketWriter(JavaProtocol::PLAY_C_SET_EQUIPMENT))->varInt($entity->javaId);
+		$left = count($items);
+		foreach ($items as $slot => $item) {
+			// the top bit says another entry follows
+			$writer->byte(--$left > 0 ? $slot | 0x80 : $slot);
+			$this->session->getInventory()->writeItem($writer, $item);
+		}
+		$this->session->sendPlay($writer);
 	}
 
 	public function remove(int $runtimeId) : void

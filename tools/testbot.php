@@ -302,6 +302,20 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					break;
 				}
 				break;
+			case JavaProtocol::PLAY_C_SET_EQUIPMENT:
+				$entityId = $in->varInt();
+				$items = [];
+				do {
+					$slot = $in->byte();
+					$count = $in->varInt();
+					$items[] = ($slot & 0x7f) . ':' . ($count > 0 ? "{$in->varInt()}x$count" : 'empty');
+					if ($count > 0) {
+						$in->varInt();
+						$in->varInt();
+					}
+				} while (($slot & 0x80) !== 0);
+				echo "Entity $entityId equipment ", implode(' ', $items), "\n";
+				break;
 			case JavaProtocol::PLAY_C_TAKE_ITEM_ENTITY:
 				echo "Entity {$in->varInt()} picked up by {$in->varInt()}\n";
 				break;
