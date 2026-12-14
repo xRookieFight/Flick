@@ -36,13 +36,29 @@ final class TextComponentTest extends TestCase
 
 		self::assertInstanceOf(CompoundTag::class, $component);
 		$extra = $component->getListTag('extra')?->getValue() ?? [];
-		self::assertCount(4, $extra);
-		self::assertSame('§e', $extra[0]->getString('text'));
-		self::assertSame('multiplayer.player.left', $extra[1]->getString('translate'));
-		self::assertNotNull($extra[1]->getListTag('with'));
-		self::assertSame('death.attack.generic', $extra[2]->getString('translate'));
-		self::assertNull($extra[2]->getListTag('with'));
-		self::assertSame(' tail', $extra[3]->getString('text'));
+		self::assertCount(3, $extra);
+		self::assertSame('multiplayer.player.left', $extra[0]->getString('translate'));
+		self::assertSame('yellow', $extra[0]->getString('color'));
+		self::assertNotNull($extra[0]->getListTag('with'));
+		self::assertSame('death.attack.generic', $extra[1]->getString('translate'));
+		self::assertNull($extra[1]->getListTag('with'));
+		self::assertSame(' tail', $extra[2]->getString('text'));
+		self::assertSame('yellow', $extra[2]->getString('color'));
+	}
+
+	public function testLegacyFormatting() : void
+	{
+		$component = TextComponent::fromLegacy('§l§cHot§r cold§z');
+
+		self::assertInstanceOf(CompoundTag::class, $component);
+		$extra = $component->getListTag('extra')?->getValue() ?? [];
+		self::assertCount(2, $extra);
+		self::assertSame('Hot', $extra[0]->getString('text'));
+		self::assertSame('red', $extra[0]->getString('color'));
+		// a colour code drops formatting before it, same as the clients do
+		self::assertNull($extra[0]->getTag('bold'));
+		self::assertEquals(CompoundTag::create()->setString('text', ' cold'), $extra[1]);
+		self::assertEquals(new StringTag('plain'), TextComponent::fromLegacy('plain'));
 	}
 
 	public function testBareKey() : void
