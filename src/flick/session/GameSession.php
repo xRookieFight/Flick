@@ -33,6 +33,7 @@ use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStackWrapper;
 use pocketmine\network\mcpe\protocol\types\inventory\PredictedResult;
 use pocketmine\network\mcpe\protocol\types\inventory\TriggerType;
+use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionData;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;
 use function floor;
 use function max;
@@ -67,6 +68,7 @@ final class GameSession implements BedrockPacketListener
 	private int $gameMode = 0;
 	private int $hotbarSlot = 0;
 	private ChunkTranslator $chunks;
+	private EntityTracker $entities;
 	/** @var string[] play packets that arrived while the client was still configuring */
 	private array $pending = [];
 	/** @var int[] block change sequences to acknowledge once the matching input went out */
@@ -82,6 +84,12 @@ final class GameSession implements BedrockPacketListener
 	public function __construct(private readonly JavaSession $session)
 	{
 		$this->movement = new MovementState(Vector3::zero());
+		$this->entities = new EntityTracker($this);
+	}
+
+	public function getEntities() : EntityTracker
+	{
+		return $this->entities;
 	}
 
 	public function getSession() : JavaSession
@@ -415,6 +423,21 @@ final class GameSession implements BedrockPacketListener
 			0,
 			PredictedResult::SUCCESS,
 			0
+		)));
+	}
+
+	public function useItemOnEntity(int $actorRuntimeId, int $action) : void
+	{
+		$this->client->sendPacket($this->movement->build());
+		$this->client->sendPacket(InventoryTransactionPacket::create(0, null, UseItemOnEntityTransactionData::new(
+			[],
+			$actorRuntimeId,
+			$action,
+			$this->hotbarSlot,
+			HandSlot::MAINHAND,
+			ItemStackWrapper::legacy(ItemStack::null()),
+			$this->movement->position->add(0, self::EYE_HEIGHT, 0),
+			Vector3::zero()
 		)));
 	}
 

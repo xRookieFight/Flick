@@ -19,7 +19,7 @@ use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\MovePlayerPacket;
 
 /**
- * Only our own player for now, any MovePlayer for us means the server put us somewhere.
+ * For our own player any MovePlayer means the server put us somewhere, everyone else just moves.
  *
  * @implements BedrockTranslator<MovePlayerPacket>
  */
@@ -27,8 +27,16 @@ final class MovePlayerTranslator implements BedrockTranslator
 {
 	public function translate(GameSession $session, DataPacket $packet) : void
 	{
+		$position = $packet->position->subtract(0, GameSession::EYE_HEIGHT, 0);
 		if ($session->isOwnRuntimeId($packet->actorRuntimeId)) {
-			$session->moveTo($packet->position->subtract(0, GameSession::EYE_HEIGHT, 0), $packet->yaw, $packet->pitch);
+			$session->moveTo($position, $packet->yaw, $packet->pitch);
+
+			return;
+		}
+		$entities = $session->getEntities();
+		$entity = $entities->get($packet->actorRuntimeId);
+		if ($entity !== null) {
+			$entities->move($entity, $position, $packet->yaw, $packet->pitch, $packet->headYaw, $packet->onGround);
 		}
 	}
 }
