@@ -254,6 +254,13 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				$in->varInt();
 				echo "Command tree with ", count($literals), " literals, first: ", implode(' ', array_slice($literals, 0, 8)), "\n";
 				break;
+			case JavaProtocol::PLAY_C_OPEN_SCREEN:
+				$openWindow = $in->varInt();
+				echo "Opened window $openWindow menu ", $in->varInt(), ": ", $in->nbt(), "\n";
+				break;
+			case JavaProtocol::PLAY_C_CONTAINER_CLOSE:
+				echo "Server closed window ", $in->varInt(), "\n";
+				break;
 			case JavaProtocol::PLAY_C_SET_TIME:
 				$gameTime = $in->long();
 				$in->varInt();
@@ -309,6 +316,9 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					$send($verb === 'break'
 						? (new PacketWriter(JavaProtocol::PLAY_S_PLAYER_ACTION))->varInt(0)->position($x, $y, $z)->byte(1)->varInt(++$sequence)
 						: (new PacketWriter(JavaProtocol::PLAY_S_USE_ITEM_ON))->varInt(0)->position($x, $y, $z)->varInt(1)->float(0.5)->float(1)->float(0.5)->bool(false)->bool(false)->varInt(++$sequence));
+					break;
+				case 'close':
+					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLOSE))->varInt((int) $arg));
 					break;
 				case 'wait':
 					usleep((int) ((float) $arg * 1000000));
