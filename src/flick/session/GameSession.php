@@ -73,6 +73,11 @@ final class GameSession implements BedrockPacketListener
 	private array $blockAcks = [];
 	private ?int $chunkCenterX = null;
 	private ?int $chunkCenterZ = null;
+	private bool $invulnerable = false;
+	private bool $mayFly = false;
+	private bool $instabuild = false;
+	private float $flySpeed = 0.05;
+	private float $walkSpeed = 0.1;
 
 	public function __construct(private readonly JavaSession $session)
 	{
@@ -92,6 +97,11 @@ final class GameSession implements BedrockPacketListener
 	public function getClient() : BedrockClient
 	{
 		return $this->client;
+	}
+
+	public function getBedrockName() : string
+	{
+		return $this->getPlugin()->getBedrockName($this->session->getUsername());
 	}
 
 	public function getStartGame() : ?StartGamePacket
@@ -146,7 +156,7 @@ final class GameSession implements BedrockPacketListener
 			$plugin->getServer(),
 			$this,
 			$plugin->getBedrockProtocol(),
-			$plugin->getBedrockName($this->session->getUsername()),
+			$this->getBedrockName(),
 			$this->session->getUuid() ?? throw new \LogicException('Not logged in'),
 			$this->session->getIp(),
 			$this->session->getPort(),
@@ -184,6 +194,7 @@ final class GameSession implements BedrockPacketListener
 		$this->movement->pitch = $packet->pitch;
 		$this->dimension = $packet->levelSettings->spawnSettings->getDimension();
 		$this->gameMode = self::toJavaGameMode($packet->playerGamemode);
+		$this->applyGameModeAbilities();
 		$plugin = $this->getPlugin();
 		$this->chunks = new ChunkTranslator($plugin->getBlockMapper(), $plugin->getBiomeMapper(), $plugin->getRegistries(), $packet->blockNetworkIdsAreHashes);
 		$this->updateChunkCenter();
@@ -275,24 +286,56 @@ final class GameSession implements BedrockPacketListener
 		return $actorRuntimeId === $this->startGame?->actorRuntimeId;
 	}
 
+	public function isOwnUniqueId(int $actorUniqueId) : bool
+	{
+		return $actorUniqueId === $this->startGame?->actorUniqueId;
+	}
+
 	public function setGameMode(int $gameMode) : void
 	{
 		$this->gameMode = $gameMode;
+		$this->applyGameModeAbilities();
 		if ($this->playing) {
 			$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(self::GAME_EVENT_CHANGE_GAME_MODE)->float($gameMode));
 			$this->sendAbilities();
 		}
 	}
 
+	/**
+	 * Vanilla defaults until the server sends its own abilities.
+	 */
+	private function applyGameModeAbilities() : void
+	{
+		$this->invulnerable = $this->gameMode === 1 || $this->gameMode === 3;
+		$this->mayFly = $this->invulnerable;
+		$this->instabuild = $this->gameMode === 1;
+		$this->movement->flying = $this->gameMode === 3 || ($this->movement->flying && $this->mayFly);
+	}
+
+	/**
+	 * Bedrock and Java use the same speed units, 0.05 flying and 0.1 walking by default.
+	 */
+	public function setAbilities(bool $invulnerable, bool $flying, bool $mayFly, bool $instabuild, float $flySpeed, float $walkSpeed) : void
+	{
+		$this->invulnerable = $invulnerable;
+		$this->mayFly = $mayFly;
+		$this->instabuild = $instabuild;
+		$this->flySpeed = $flySpeed;
+		$this->walkSpeed = $walkSpeed;
+		// the client owns its flying state while it may fly, else a late update would drop it mid air
+		$this->movement->flying = $mayFly ? ($this->movement->flying || $flying) : false;
+		if ($this->playing) {
+			$this->sendAbilities();
+		}
+	}
+
 	private function sendAbilities() : void
 	{
-		$flags = match ($this->gameMode) {
-			1 => self::JAVA_ABILITY_INVULNERABLE | self::JAVA_ABILITY_MAY_FLY | self::JAVA_ABILITY_INSTABUILD,
-			3 => self::JAVA_ABILITY_INVULNERABLE | self::JAVA_ABILITY_FLYING | self::JAVA_ABILITY_MAY_FLY,
-			default => 0,
-		};
-		$this->movement->flying = ($flags & self::JAVA_ABILITY_FLYING) !== 0 || ($this->movement->flying && ($flags & self::JAVA_ABILITY_MAY_FLY) !== 0);
-		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_PLAYER_ABILITIES))->byte($flags)->float(0.05)->float(0.1));
+		$flags = ($this->invulnerable ? self::JAVA_ABILITY_INVULNERABLE : 0)
+			| ($this->movement->flying ? self::JAVA_ABILITY_FLYING : 0)
+			| ($this->mayFly ? self::JAVA_ABILITY_MAY_FLY : 0)
+			| ($this->instabuild ? self::JAVA_ABILITY_INSTABUILD : 0);
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_PLAYER_ABILITIES))->byte($flags)->float($this->flySpeed)->float($this->walkSpeed));
 	}
 
 	/**
