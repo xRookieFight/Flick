@@ -31,9 +31,11 @@ use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\TakeStackReque
 use pocketmine\network\mcpe\protocol\types\inventory\stackresponse\ItemStackResponse;
 use pocketmine\network\mcpe\protocol\types\inventory\WindowTypes;
 use pocketmine\nbt\tag\CompoundTag;
+use function array_map;
 use function count;
 use function intdiv;
 use function min;
+use function range;
 
 /**
  * The player's own inventory as Bedrock sent it, shown to Java as window 0. Java slot layout there: 5-8 armor,
@@ -49,6 +51,9 @@ final class PlayerInventory
 	private const JAVA_OFFHAND = 45;
 
 	private const CLICK_PICKUP = 0;
+	private const CLICK_QUICK_MOVE = 1;
+	private const CLICK_SWAP = 2;
+	private const SWAP_OFFHAND = 40;
 	private const CLICK_OUTSIDE = -999;
 	private const DEFAULT_MAX_STACK = 64;
 
@@ -249,12 +254,17 @@ final class PlayerInventory
 	}
 
 	/**
-	 * Java predicts every click itself, Bedrock wants each move as a stack request. Only plain left and right clicks
-	 * and dropping from the cursor are translated, anything else gets undone by sending the real content back.
+	 * Java predicts every click itself, Bedrock wants each move as a stack request. Clicks that are not translated,
+	 * dragging and double click for example, get undone by sending the real content back.
 	 */
 	public function click(int $javaWindow, int $javaSlot, int $button, int $mode) : void
 	{
-		$actions = $mode === self::CLICK_PICKUP && ($button === 0 || $button === 1) ? $this->pickup($javaWindow, $javaSlot, $button === 0) : null;
+		$actions = match (true) {
+			$mode === self::CLICK_PICKUP && ($button === 0 || $button === 1) => $this->pickup($javaWindow, $javaSlot, $button === 0),
+			$mode === self::CLICK_QUICK_MOVE => $this->quickMove($javaWindow, $javaSlot),
+			$mode === self::CLICK_SWAP => $this->swap($javaWindow, $javaSlot, $button),
+			default => null,
+		};
 		if ($actions === null) {
 			$this->resync();
 
@@ -321,6 +331,114 @@ final class PlayerInventory
 		$this->setLocal(ContainerIds::UI, 0, $stack, $item->getStackId());
 
 		return [[new SwapStackRequestAction($cursorInfo, $info)], $requestId];
+	}
+
+	/**
+	 * Shift click, same order as Java: into matching stacks first, then empty slots. Container slots go to the
+	 * player inventory from the hotbar end backwards, everything else moves forward.
+	 *
+	 * @return array{ItemStackRequestAction[], int}|null
+	 */
+	private function quickMove(int $javaWindow, int $javaSlot) : ?array
+	{
+		$requestId = $this->nextRequestId;
+		$source = $this->toBedrockSlot($javaWindow, $javaSlot);
+		if ($source === null) {
+			return null;
+		}
+		[$windowId, $slot, $uiContainer] = $source;
+		$item = $this->getItem($windowId, $slot);
+		$stack = $item->getItemStack();
+		if ($stack->isNull()) {
+			return [[], $requestId];
+		}
+
+		$targets = $this->quickMoveTargets($javaWindow, $javaSlot);
+		$locations = [];
+		foreach ($targets as $target) {
+			$location = $this->toBedrockSlot($javaWindow, $target);
+			if ($location !== null) {
+				$locations[] = $location;
+			}
+		}
+		$this->begin($requestId, [[$windowId, $slot], ...array_map(static fn(array $l) : array => [$l[0], $l[1]], $locations)]);
+
+		$sourceInfo = new ItemStackRequestSlotInfo(new FullContainerName($uiContainer), $slot, $item->getStackId());
+		$left = $stack->getCount();
+		$actions = [];
+		foreach ([true, false] as $mergePass) {
+			foreach ($locations as [$toWindow, $toSlot, $toUi]) {
+				if ($left <= 0) {
+					break 2;
+				}
+				$target = $this->getItem($toWindow, $toSlot);
+				$targetStack = $target->getItemStack();
+				if ($mergePass ? ($targetStack->isNull() || !$targetStack->equalsWithoutCount($stack)) : !$targetStack->isNull()) {
+					continue;
+				}
+				$count = min($left, self::DEFAULT_MAX_STACK - ($targetStack->isNull() ? 0 : $targetStack->getCount()));
+				if ($count <= 0) {
+					continue;
+				}
+				$actions[] = new PlaceStackRequestAction($count, $sourceInfo, new ItemStackRequestSlotInfo(new FullContainerName($toUi), $toSlot, $target->getStackId()));
+				$this->setLocal($toWindow, $toSlot, self::withCount($stack, ($targetStack->isNull() ? 0 : $targetStack->getCount()) + $count), $targetStack->isNull() ? $requestId : $target->getStackId());
+				$left -= $count;
+			}
+		}
+		if ($actions === []) {
+			return null;
+		}
+		$this->setLocal($windowId, $slot, self::withCount($stack, $left), $item->getStackId());
+
+		return [$actions, $requestId];
+	}
+
+	/**
+	 * @return int[] Java slots in the order Java fills them
+	 */
+	private function quickMoveTargets(int $javaWindow, int $javaSlot) : array
+	{
+		if ($javaWindow === self::JAVA_WINDOW) {
+			return match (true) {
+				$javaSlot >= self::JAVA_HOTBAR && $javaSlot < self::JAVA_HOTBAR + 9 => range(9, self::JAVA_HOTBAR - 1),
+				$javaSlot >= 9 && $javaSlot < self::JAVA_HOTBAR => range(self::JAVA_HOTBAR, self::JAVA_HOTBAR + 8),
+				default => range(9, self::JAVA_HOTBAR + 8),
+			};
+		}
+
+		return $javaSlot < $this->openSize ? range($this->openSize + 35, $this->openSize) : range(0, $this->openSize - 1);
+	}
+
+	/**
+	 * Number keys and F, swaps the slot with a hotbar slot or the offhand.
+	 *
+	 * @return array{ItemStackRequestAction[], int}|null
+	 */
+	private function swap(int $javaWindow, int $javaSlot, int $button) : ?array
+	{
+		$requestId = $this->nextRequestId;
+		$source = $this->toBedrockSlot($javaWindow, $javaSlot);
+		$other = match (true) {
+			$button >= 0 && $button < 9 => [ContainerIds::INVENTORY, $button, ContainerUIIds::HOTBAR],
+			$button === self::SWAP_OFFHAND => [ContainerIds::OFFHAND, 0, ContainerUIIds::OFFHAND],
+			default => null,
+		};
+		if ($source === null || $other === null) {
+			return null;
+		}
+		$a = $this->getItem($source[0], $source[1]);
+		$b = $this->getItem($other[0], $other[1]);
+		if ($source[0] === $other[0] && $source[1] === $other[1] || ($a->getItemStack()->isNull() && $b->getItemStack()->isNull())) {
+			return [[], $requestId];
+		}
+		$this->begin($requestId, [[$source[0], $source[1]], [$other[0], $other[1]]]);
+		$this->setLocal($source[0], $source[1], $b->getItemStack(), $b->getStackId());
+		$this->setLocal($other[0], $other[1], $a->getItemStack(), $a->getStackId());
+
+		return [[new SwapStackRequestAction(
+			new ItemStackRequestSlotInfo(new FullContainerName($source[2]), $source[1], $a->getStackId()),
+			new ItemStackRequestSlotInfo(new FullContainerName($other[2]), $other[1], $b->getStackId())
+		)], $requestId];
 	}
 
 	/**
