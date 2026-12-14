@@ -321,6 +321,27 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				} while (($slot & 0x80) !== 0);
 				echo "Entity $entityId equipment ", implode(' ', $items), "\n";
 				break;
+			case JavaProtocol::PLAY_C_BOSS_EVENT:
+				$in->uuid();
+				$action = $in->varInt();
+				echo "Boss bar action $action", match ($action) {
+					0 => ': ' . $in->nbt() . sprintf(' health %.2f', $in->float()),
+					2 => sprintf(' health %.2f', $in->float()),
+					default => '',
+				}, "\n";
+				break;
+			case JavaProtocol::PLAY_C_SET_OBJECTIVE:
+				echo "Objective {$in->string()} mode {$in->byte()}\n";
+				break;
+			case JavaProtocol::PLAY_C_SET_DISPLAY_OBJECTIVE:
+				echo "Display slot {$in->varInt()}: {$in->string()}\n";
+				break;
+			case JavaProtocol::PLAY_C_SET_SCORE:
+				$owner = $in->string();
+				$objective = $in->string();
+				$score = $in->varInt();
+				echo "Score $owner in $objective = $score", $in->bool() ? ' as ' . $in->nbt() : '', "\n";
+				break;
 			case JavaProtocol::PLAY_C_TAKE_ITEM_ENTITY:
 				echo "Entity {$in->varInt()} picked up by {$in->varInt()}\n";
 				break;

@@ -88,6 +88,7 @@ final class JavaProtocol
 	public const PLAY_C_PLAYER_INFO_UPDATE = 70;
 	public const PLAY_C_PLAYER_POSITION = 72;
 	public const PLAY_C_REMOVE_ENTITIES = 77;
+	public const PLAY_C_RESET_SCORE = 79;
 	public const PLAY_C_RESPAWN = 82;
 	public const PLAY_C_ROTATE_HEAD = 83;
 	public const PLAY_C_SECTION_BLOCKS_UPDATE = 84;
