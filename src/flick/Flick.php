@@ -16,6 +16,7 @@ namespace flick;
 use aquarelay\plugin\Plugin;
 use aquarelay\utils\MainLogger;
 use flick\auth\JavaAuthUtils;
+use flick\mapping\BiomeMapper;
 use flick\mapping\BlockMapper;
 use flick\mapping\EntityMapper;
 use flick\mapping\ItemMapper;
@@ -38,6 +39,7 @@ class Flick extends Plugin
 	private BlockMapper $blocks;
 	private ItemMapper $items;
 	private EntityMapper $entities;
+	private BiomeMapper $biomes;
 	private \OpenSSLAsymmetricKey $privateKey;
 	private string $publicKeyDer;
 	private bool $onlineMode;
@@ -70,6 +72,7 @@ class Flick extends Plugin
 		$this->blocks = BlockMapper::load($resources . '/mappings');
 		$this->items = ItemMapper::load($resources . '/mappings');
 		$this->entities = EntityMapper::load($resources . '/mappings');
+		$this->biomes = BiomeMapper::load($resources . '/mappings');
 		[$this->privateKey, $this->publicKeyDer] = JavaAuthUtils::generateKeyPair();
 
 		$address = (string) $config->getNested('java.address', '0.0.0.0');
@@ -143,6 +146,11 @@ class Flick extends Plugin
 	public function getEntityMapper() : EntityMapper
 	{
 		return $this->entities;
+	}
+
+	public function getBiomeMapper() : BiomeMapper
+	{
+		return $this->biomes;
 	}
 
 	public function getPrivateKey() : \OpenSSLAsymmetricKey

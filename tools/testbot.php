@@ -31,6 +31,58 @@ $loader = require $aquaRelay . '/vendor/autoload.php';
 $loader->unregister();
 $loader->register(false);
 
+/**
+ * Walks a whole overworld LEVEL_CHUNK_WITH_LIGHT and returns how many non-air blocks it says it has.
+ */
+function readChunk(PacketReader $in) : int
+{
+	$in->int();
+	$in->int();
+	for ($maps = $in->varInt(); $maps > 0; --$maps) {
+		$in->varInt();
+		$in->get($in->varInt() * 8);
+	}
+	$sections = new PacketReader($in->byteArray(2097152));
+	$nonAir = 0;
+	for ($i = 0; $i < 24; ++$i) {
+		$nonAir += $sections->short();
+		$sections->short();
+		foreach ([[4096, 8], [64, 3]] as [$size, $maxIndirect]) {
+			$bits = $sections->byte();
+			if ($bits === 0) {
+				$sections->varInt();
+				continue;
+			}
+			if ($bits <= $maxIndirect) {
+				for ($n = $sections->varInt(); $n > 0; --$n) {
+					$sections->varInt();
+				}
+			}
+			$perLong = intdiv(64, $bits);
+			$sections->get(intdiv($size + $perLong - 1, $perLong) * 8);
+		}
+	}
+	if ($sections->remaining() !== 0) {
+		throw new RuntimeException('Chunk sections have ' . $sections->remaining() . ' bytes left over');
+	}
+	for ($n = $in->varInt(); $n > 0; --$n) {
+		throw new RuntimeException('Block entities are not checked yet');
+	}
+	for ($mask = 0; $mask < 4; ++$mask) {
+		$in->get($in->varInt() * 8);
+	}
+	for ($light = 0; $light < 2; ++$light) {
+		for ($n = $in->varInt(); $n > 0; --$n) {
+			$in->byteArray();
+		}
+	}
+	if ($in->remaining() !== 0) {
+		throw new RuntimeException('Chunk packet has ' . $in->remaining() . ' bytes left over');
+	}
+
+	return $nonAir;
+}
+
 $host = $argv[1] ?? '127.0.0.1';
 $port = (int) ($argv[2] ?? 25565);
 $name = $argv[3] ?? 'FlickBot';
@@ -135,6 +187,7 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				break;
 			case JavaProtocol::PLAY_C_LEVEL_CHUNK_WITH_LIGHT:
 				$counts['chunks'] = ($counts['chunks'] ?? 0) + 1;
+				$counts['non-air blocks'] = ($counts['non-air blocks'] ?? 0) + readChunk($in);
 				break;
 		}
 	}

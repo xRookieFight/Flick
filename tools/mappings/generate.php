@@ -168,13 +168,48 @@ function generateBlocks(string $data, array $palette, array $javaStates, string 
 	$new = array_keys(array_diff_key($palette, $known));
 	sort($new);
 	printf("New Bedrock %s blocks without mappings (%d):\n%s\n", $version, count($new), implode("\n", $new));
+	$fluids = [];
+	foreach (readJson("$data/custom/pre_waterlogged_blockstates.json") as $state) {
+		$fluids[] = $java[stateKey(...parseState($state))] ?? throw new RuntimeException("Unknown Java state $state");
+	}
+	foreach ($javaStates as $id => $state) {
+		[$name, $properties] = parseState($state);
+		if ($name === 'minecraft:lava' || ($properties['waterlogged'] ?? null) === 'true') {
+			$fluids[] = $id;
+		}
+	}
+	$motionBlocking = readNbt("$data/java/heightmap_blockstates.nbt")->getIntArray('motion_blocking');
+
 	return [
 		'bedrock_version' => $version,
 		'java_version' => '26.2',
 		'java_air' => $java['minecraft:air'],
+		'java_state_count' => count($javaStates),
+		'java_air_states' => [$java['minecraft:air'], $java['minecraft:cave_air'], $java['minecraft:void_air']],
 		'fallback' => $fallback,
+		'java_fluids' => toRanges($fluids),
+		'java_motion_blocking' => toRanges($motionBlocking),
 		'states' => $states
 	];
+}
+
+/**
+ * Packs state ids into [first, last] runs, these sets are mostly contiguous.
+ */
+function toRanges(array $ids) : array
+{
+	$ids = array_values(array_unique($ids));
+	sort($ids);
+	$ranges = [];
+	foreach ($ids as $id) {
+		$last = count($ranges) - 1;
+		if ($last >= 0 && $ranges[$last][1] === $id - 1) {
+			$ranges[$last][1] = $id;
+		} else {
+			$ranges[] = [$id, $id];
+		}
+	}
+	return $ranges;
 }
 
 function javaIds(array $names) : array

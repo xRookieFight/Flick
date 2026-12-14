@@ -18,13 +18,20 @@ use flick\bedrock\BedrockPacketListener;
 use flick\protocol\JavaProtocol;
 use flick\protocol\PacketReader;
 use flick\protocol\PacketWriter;
+use flick\world\ChunkDecodeException;
+use flick\world\ChunkTranslator;
 use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\ChunkRadiusUpdatedPacket;
 use pocketmine\network\mcpe\protocol\DataPacket;
+use pocketmine\network\mcpe\protocol\LevelChunkPacket;
+use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
 use pocketmine\network\mcpe\protocol\PlayStatusPacket;
 use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
 use pocketmine\network\mcpe\protocol\SetLocalPlayerAsInitializedPacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
 use pocketmine\network\mcpe\protocol\types\GameMode;
+use pocketmine\network\mcpe\protocol\UpdateBlockPacket;
+use function floor;
 use function max;
 use function min;
 
@@ -47,6 +54,11 @@ final class GameSession implements BedrockPacketListener
 	private float $yaw = 0.0;
 	private float $pitch = 0.0;
 	private int $dimension = 0;
+	private ChunkTranslator $chunks;
+	/** @var string[] play packets that arrived while the client was still configuring */
+	private array $pending = [];
+	private ?int $chunkCenterX = null;
+	private ?int $chunkCenterZ = null;
 
 	public function __construct(private readonly JavaSession $session)
 	{
@@ -91,6 +103,72 @@ final class GameSession implements BedrockPacketListener
 		if ($packet instanceof PlayStatusPacket && $packet->status === PlayStatusPacket::PLAYER_SPAWN && !$this->spawned) {
 			$this->spawned = true;
 			$this->client->sendPacket(SetLocalPlayerAsInitializedPacket::create($this->startGame?->actorRuntimeId ?? 0));
+
+			return;
+		}
+		if ($this->startGame === null) {
+			return;
+		}
+		match (true) {
+			$packet instanceof LevelChunkPacket => $this->onLevelChunk($packet),
+			$packet instanceof UpdateBlockPacket => $this->onUpdateBlock($packet),
+			$packet instanceof NetworkChunkPublisherUpdatePacket => $this->setChunkCenter($packet->blockPosition->getX() >> 4, $packet->blockPosition->getZ() >> 4),
+			$packet instanceof ChunkRadiusUpdatedPacket => $this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_SET_CHUNK_CACHE_RADIUS))->varInt($packet->radius)->getData()),
+			default => null,
+		};
+	}
+
+	private function onLevelChunk(LevelChunkPacket $packet) : void
+	{
+		if ($packet->isClientSubChunkRequestEnabled() || $packet->isCacheEnabled() || $packet->getDimensionId() !== $this->dimension) {
+			$this->session->getPlugin()->getLogger()->debug('[Flick] Skipping a chunk the server sent in a form we do not read');
+
+			return;
+		}
+		$position = $packet->getChunkPosition();
+		try {
+			$data = $this->chunks->translate($position->getX(), $position->getZ(), $this->dimension, $packet->getSubChunkCount(), $packet->getExtraPayload());
+		} catch (ChunkDecodeException $e) {
+			$this->session->getPlugin()->getLogger()->debug("[Flick] Bad chunk {$position->getX()} {$position->getZ()}: {$e->getMessage()}");
+
+			return;
+		}
+		$this->sendPlay($data);
+	}
+
+	private function onUpdateBlock(UpdateBlockPacket $packet) : void
+	{
+		if ($packet->dataLayerId !== UpdateBlockPacket::DATA_LAYER_NORMAL) {
+			return;
+		}
+		$blocks = $this->session->getPlugin()->getBlockMapper();
+		$state = $this->startGame?->blockNetworkIdsAreHashes ? $blocks->toJavaByHash($packet->blockRuntimeId) : $blocks->toJavaByRuntimeId($packet->blockRuntimeId);
+		$position = $packet->blockPosition;
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_BLOCK_UPDATE))
+			->position($position->getX(), $position->getY(), $position->getZ())
+			->varInt($state)
+			->getData());
+	}
+
+	private function setChunkCenter(int $x, int $z) : void
+	{
+		if ($x === $this->chunkCenterX && $z === $this->chunkCenterZ) {
+			return;
+		}
+		$this->chunkCenterX = $x;
+		$this->chunkCenterZ = $z;
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_SET_CHUNK_CACHE_CENTER))->varInt($x)->varInt($z)->getData());
+	}
+
+	/**
+	 * Play packets can't go out during configuration, those wait for onPlayStarted.
+	 */
+	private function sendPlay(string $data) : void
+	{
+		if ($this->playing) {
+			$this->session->sendRaw($data);
+		} else {
+			$this->pending[] = $data;
 		}
 	}
 
@@ -105,6 +183,9 @@ final class GameSession implements BedrockPacketListener
 		$this->yaw = $packet->yaw;
 		$this->pitch = $packet->pitch;
 		$this->dimension = $packet->levelSettings->spawnSettings->getDimension();
+		$plugin = $this->session->getPlugin();
+		$this->chunks = new ChunkTranslator($plugin->getBlockMapper(), $plugin->getBiomeMapper(), $plugin->getRegistries(), $packet->blockNetworkIdsAreHashes);
+		$this->setChunkCenter((int) floor($this->position->x) >> 4, (int) floor($this->position->z) >> 4);
 
 		$this->requestChunkRadius();
 		$this->session->finishConfiguration();
@@ -147,6 +228,10 @@ final class GameSession implements BedrockPacketListener
 
 		$this->sendAbilities($gameMode);
 		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(13)->float(0));
+		foreach ($this->pending as $data) {
+			$this->session->sendRaw($data);
+		}
+		$this->pending = [];
 		$this->teleport();
 	}
 
