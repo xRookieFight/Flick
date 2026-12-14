@@ -83,6 +83,7 @@ final class JavaProtocol
 	public const PLAY_C_MOVE_ENTITY_ROT = 56;
 	public const PLAY_C_OPEN_SCREEN = 59;
 	public const PLAY_C_PLAYER_ABILITIES = 64;
+	public const PLAY_C_PLAYER_COMBAT_KILL = 68;
 	public const PLAY_C_PLAYER_INFO_REMOVE = 69;
 	public const PLAY_C_PLAYER_INFO_UPDATE = 70;
 	public const PLAY_C_PLAYER_POSITION = 72;

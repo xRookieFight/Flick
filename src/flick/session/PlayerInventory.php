@@ -80,7 +80,7 @@ final class PlayerInventory
 		return $this->items[ContainerIds::INVENTORY][$slot] ?? ItemStackWrapper::legacy(ItemStack::null());
 	}
 
-	private function sendContent() : void
+	public function sendContent() : void
 	{
 		$javaItems = [];
 		foreach ($this->items as $windowId => $items) {

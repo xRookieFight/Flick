@@ -254,6 +254,33 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				$in->varInt();
 				echo "Command tree with ", count($literals), " literals, first: ", implode(' ', array_slice($literals, 0, 8)), "\n";
 				break;
+			case JavaProtocol::PLAY_C_SET_TIME:
+				$gameTime = $in->long();
+				$in->varInt();
+				$in->varInt();
+				$dayTime = $in->varLong();
+				$in->float();
+				printf("Time %d, day time %d, rate %.1f\n", $gameTime, $dayTime, $in->float());
+				break;
+			case JavaProtocol::PLAY_C_SET_HEALTH:
+				printf("Health %.1f food %d saturation %.1f\n", $in->float(), $in->varInt(), $in->float());
+				break;
+			case JavaProtocol::PLAY_C_SET_EXPERIENCE:
+				printf("Experience %.2f level %d\n", $in->float(), $in->varInt());
+				break;
+			case JavaProtocol::PLAY_C_SET_TITLE_TEXT:
+			case JavaProtocol::PLAY_C_SET_SUBTITLE_TEXT:
+			case JavaProtocol::PLAY_C_SET_ACTION_BAR_TEXT:
+				echo "Title packet $id: ", $in->nbt(), "\n";
+				break;
+			case JavaProtocol::PLAY_C_PLAYER_COMBAT_KILL:
+				echo "Died, entity ", $in->varInt(), ": ", $in->nbt(), "\n";
+				// same as clicking the respawn button
+				$send((new PacketWriter(JavaProtocol::PLAY_S_CLIENT_COMMAND))->varInt(0));
+				break;
+			case JavaProtocol::PLAY_C_RESPAWN:
+				echo "Respawned in dimension type ", $in->varInt(), " ", $in->string(), "\n";
+				break;
 			case JavaProtocol::PLAY_C_LEVEL_CHUNK_WITH_LIGHT:
 				$counts['chunks'] = ($counts['chunks'] ?? 0) + 1;
 				$counts['non-air blocks'] = ($counts['non-air blocks'] ?? 0) + readChunk($in);
@@ -282,6 +309,9 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					$send($verb === 'break'
 						? (new PacketWriter(JavaProtocol::PLAY_S_PLAYER_ACTION))->varInt(0)->position($x, $y, $z)->byte(1)->varInt(++$sequence)
 						: (new PacketWriter(JavaProtocol::PLAY_S_USE_ITEM_ON))->varInt(0)->position($x, $y, $z)->varInt(1)->float(0.5)->float(1)->float(0.5)->bool(false)->bool(false)->varInt(++$sequence));
+					break;
+				case 'wait':
+					usleep((int) ((float) $arg * 1000000));
 					break;
 				case 'walk':
 					for ($i = 1; $i <= 20; ++$i) {

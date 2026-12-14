@@ -21,18 +21,24 @@ use flick\protocol\PacketReader;
 use flick\protocol\PacketWriter;
 use flick\world\ChunkTranslator;
 use pocketmine\math\Vector3;
+use pocketmine\nbt\tag\StringTag;
+use pocketmine\nbt\tag\Tag;
 use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\InventoryTransactionPacket;
+use pocketmine\network\mcpe\protocol\PlayerActionPacket;
 use pocketmine\network\mcpe\protocol\RequestChunkRadiusPacket;
+use pocketmine\network\mcpe\protocol\RespawnPacket;
 use pocketmine\network\mcpe\protocol\SetLocalPlayerAsInitializedPacket;
 use pocketmine\network\mcpe\protocol\StartGamePacket;
 use pocketmine\network\mcpe\protocol\types\BlockPosition;
+use pocketmine\network\mcpe\protocol\types\BoolGameRule;
 use pocketmine\network\mcpe\protocol\types\GameMode;
 use pocketmine\network\mcpe\protocol\types\inventory\HandSlot;
 use pocketmine\network\mcpe\protocol\types\inventory\PredictedResult;
 use pocketmine\network\mcpe\protocol\types\inventory\TriggerType;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionData;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;
+use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use function floor;
 use function max;
 use function min;
@@ -53,6 +59,7 @@ final class GameSession implements BedrockPacketListener
 
 	private const GAME_EVENT_CHANGE_GAME_MODE = 3;
 	private const GAME_EVENT_LEVEL_CHUNKS_LOAD_START = 13;
+	private const RESPAWN_KEEP_ATTRIBUTES_AND_DATA = 0x03;
 
 	private BedrockClient $client;
 	private ?StartGamePacket $startGame = null;
@@ -79,6 +86,16 @@ final class GameSession implements BedrockPacketListener
 	private bool $instabuild = false;
 	private float $flySpeed = 0.05;
 	private float $walkSpeed = 0.1;
+	private int $time = 0;
+	private bool $daylightCycle = true;
+	private float $health = 20.0;
+	private int $food = 20;
+	private float $saturation = 5.0;
+	private float $experienceProgress = 0.0;
+	private int $experienceLevel = 0;
+	private bool $dead = false;
+	private bool $deathPending = false;
+	private ?Tag $deathMessage = null;
 
 	public function __construct(private readonly JavaSession $session)
 	{
@@ -208,6 +225,11 @@ final class GameSession implements BedrockPacketListener
 		$this->dimension = $packet->levelSettings->spawnSettings->getDimension();
 		$this->gameMode = self::toJavaGameMode($packet->playerGamemode);
 		$this->applyGameModeAbilities();
+		$this->time = $packet->levelSettings->time;
+		$daylightCycle = $packet->levelSettings->gameRules['dodaylightcycle'] ?? null;
+		if ($daylightCycle instanceof BoolGameRule) {
+			$this->daylightCycle = $daylightCycle->getValue();
+		}
 		$plugin = $this->getPlugin();
 		$this->chunks = new ChunkTranslator($plugin->getBlockMapper(), $plugin->getBiomeMapper(), $plugin->getRegistries(), $packet->blockNetworkIdsAreHashes);
 		$this->updateChunkCenter();
@@ -236,10 +258,7 @@ final class GameSession implements BedrockPacketListener
 		}
 		$this->playing = true;
 		$plugin = $this->getPlugin();
-		$registries = $plugin->getRegistries();
-		$dimensionKey = JavaRegistries::DIMENSIONS[$this->dimension] ?? JavaRegistries::DIMENSIONS[0];
-
-		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_LOGIN))
+		$login = (new PacketWriter(JavaProtocol::PLAY_C_LOGIN))
 			->int($this->javaEntityId)
 			->bool($startGame->levelSettings->hardcore)
 			->stringArray(JavaRegistries::DIMENSIONS)
@@ -248,21 +267,13 @@ final class GameSession implements BedrockPacketListener
 			->varInt($startGame->levelSettings->serverChunkTickRadius)
 			->bool(false)
 			->bool(true)
-			->bool(false)
-			->varInt($registries->getDimensionTypeId($dimensionKey))
-			->string($dimensionKey)
-			->long(0)
-			->byte($this->gameMode)
-			->byte(-1)
-			->bool(false)
-			->bool(false)
-			->bool(false)
-			->varInt(0)
-			->varInt(63)
+			->bool(false);
+		$this->session->send($this->writeSpawnInfo($login)
 			->bool(false)
 			->bool(false));
 
 		$this->sendAbilities();
+		$this->sendTime();
 		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(self::GAME_EVENT_LEVEL_CHUNKS_LOAD_START)->float(0));
 		foreach ($this->pending as $data) {
 			$this->session->sendRaw($data);
@@ -272,6 +283,23 @@ final class GameSession implements BedrockPacketListener
 		if ($this->spawned) {
 			$this->teleport();
 		}
+	}
+
+	private function writeSpawnInfo(PacketWriter $writer) : PacketWriter
+	{
+		$dimensionKey = JavaRegistries::DIMENSIONS[$this->dimension] ?? JavaRegistries::DIMENSIONS[0];
+
+		return $writer
+			->varInt($this->getPlugin()->getRegistries()->getDimensionTypeId($dimensionKey))
+			->string($dimensionKey)
+			->long(0)
+			->byte($this->gameMode)
+			->byte(-1)
+			->bool(false)
+			->bool(false)
+			->bool(false)
+			->varInt(0)
+			->varInt(63);
 	}
 
 	/**
@@ -446,6 +474,114 @@ final class GameSession implements BedrockPacketListener
 		)));
 	}
 
+	public function setTime(int $time) : void
+	{
+		$this->time = $time;
+		$this->sendTime();
+	}
+
+	public function setDaylightCycle(bool $enabled) : void
+	{
+		$this->daylightCycle = $enabled;
+		$this->sendTime();
+	}
+
+	/**
+	 * Java runs the overworld clock itself at the given rate, Bedrock sends the time again whenever it jumps.
+	 */
+	private function sendTime() : void
+	{
+		$dayTime = $this->time % 24000;
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_SET_TIME))
+			->long($this->time)
+			->varInt(1)
+			->varInt(0)
+			->varLong($dayTime < 0 ? $dayTime + 24000 : $dayTime)
+			->float(0)
+			->float($this->daylightCycle ? 1 : 0));
+	}
+
+	/**
+	 * Null keeps the current value, Bedrock only sends the attributes that changed.
+	 */
+	public function updateHealth(?float $health, ?int $food, ?float $saturation) : void
+	{
+		$this->health = $health ?? $this->health;
+		$this->food = $food ?? $this->food;
+		$this->saturation = $saturation ?? $this->saturation;
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_SET_HEALTH))->float($this->health)->varInt($this->food)->float($this->saturation));
+		if ($this->health <= 0 && !$this->dead && $this->spawned) {
+			$this->dead = true;
+			$this->deathPending = true;
+		} elseif ($this->health > 0 && $this->dead) {
+			// revived without the respawn handshake, a plugin or a forced respawn
+			$this->respawn();
+		}
+	}
+
+	public function updateExperience(?float $progress, ?int $level) : void
+	{
+		$this->experienceProgress = $progress ?? $this->experienceProgress;
+		$this->experienceLevel = $level ?? $this->experienceLevel;
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_SET_EXPERIENCE))->float($this->experienceProgress)->varInt($this->experienceLevel)->varInt(0));
+	}
+
+	/**
+	 * The death screen goes up on the next tick, the message and the health update come in either order.
+	 */
+	public function onDeath(?Tag $message) : void
+	{
+		if (!$this->spawned) {
+			return;
+		}
+		$this->dead = true;
+		$this->deathPending = true;
+		$this->deathMessage = $message ?? $this->deathMessage;
+	}
+
+	public function requestRespawn() : void
+	{
+		if ($this->dead) {
+			$this->client->sendPacket(RespawnPacket::create(Vector3::zero(), RespawnPacket::CLIENT_READY_TO_SPAWN, $this->startGame?->actorRuntimeId ?? 0));
+		}
+	}
+
+	/**
+	 * Bedrock is ready to put us back, at the eye height position it sent.
+	 */
+	public function onReadyToSpawn(Vector3 $position) : void
+	{
+		if (!$this->dead) {
+			return;
+		}
+		$runtimeId = $this->startGame?->actorRuntimeId ?? 0;
+		$this->client->sendPacket(PlayerActionPacket::create($runtimeId, PlayerAction::RESPAWN, new BlockPosition(0, 0, 0), new BlockPosition(0, 0, 0), -1));
+		$this->movement->teleport($position->subtract(0, self::EYE_HEIGHT, 0));
+		$this->respawn();
+	}
+
+	/**
+	 * Java builds a new player on respawn, so everything that lives on the player goes out again.
+	 */
+	private function respawn() : void
+	{
+		$this->dead = false;
+		$this->deathMessage = null;
+		if ($this->deathPending) {
+			// the death screen never went up, nothing to undo on the Java side
+			$this->deathPending = false;
+
+			return;
+		}
+
+		$this->session->send($this->writeSpawnInfo(new PacketWriter(JavaProtocol::PLAY_C_RESPAWN))->byte(self::RESPAWN_KEEP_ATTRIBUTES_AND_DATA));
+		$this->sendAbilities();
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_SET_HELD_SLOT))->varInt($this->hotbarSlot));
+		$this->inventory->sendContent();
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(self::GAME_EVENT_LEVEL_CHUNKS_LOAD_START)->float(0));
+		$this->teleport();
+	}
+
 	public function onViewDistanceChanged() : void
 	{
 		if ($this->startGame !== null) {
@@ -467,6 +603,12 @@ final class GameSession implements BedrockPacketListener
 				$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_BLOCK_CHANGED_ACK))->varInt($sequence));
 			}
 			$this->blockAcks = [];
+			if ($this->deathPending) {
+				$this->deathPending = false;
+				$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_PLAYER_COMBAT_KILL))
+					->varInt($this->javaEntityId)
+					->nbt($this->deathMessage ?? new StringTag('')));
+			}
 		}
 		$this->client->flush();
 	}
