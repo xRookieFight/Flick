@@ -16,7 +16,7 @@ declare(strict_types=1);
  * what the server sends.
  *
  * php tools/testbot.php [host] [port] [name] [seconds] [actions]
- * actions is a comma separated list run once the player spawned, e.g. "walk,chat:hello,break"
+ * actions is a comma separated list run once the player spawned, e.g. "walk,chat:hello,break:1 2 3,place:1 2 3"
  */
 
 use flick\network\JavaConnection;
@@ -111,6 +111,7 @@ $counts = [];
 $position = null;
 $deadline = microtime(true) + $seconds;
 $actionsDone = false;
+$sequence = 0;
 stream_set_timeout($stream, 0, 200000);
 
 while (microtime(true) < $deadline && !feof($stream)) {
@@ -142,6 +143,18 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					break;
 				case JavaProtocol::LOGIN_C_FINISHED:
 					echo "Logged in as ", $in->uuid()->toString(), "\n";
+					$in->string(16);
+					for ($n = $in->varInt(); $n > 0; --$n) {
+						$in->string();
+						$in->string();
+						if ($in->bool()) {
+							$in->string();
+						}
+					}
+					$in->uuid();
+					if ($in->remaining() !== 0) {
+						throw new RuntimeException('LoginFinished has ' . $in->remaining() . ' bytes left over');
+					}
 					$send(new PacketWriter(JavaProtocol::LOGIN_S_ACKNOWLEDGED));
 					$state = 'config';
 					$send((new PacketWriter(JavaProtocol::CONFIG_S_CLIENT_INFORMATION))
@@ -182,6 +195,13 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				printf("Teleported to %.2f %.2f %.2f\n", ...$position);
 				$send((new PacketWriter(JavaProtocol::PLAY_S_ACCEPT_TELEPORTATION))->varInt($teleport));
 				break;
+			case JavaProtocol::PLAY_C_BLOCK_UPDATE:
+				[$x, $y, $z] = $in->position();
+				echo "Block $x $y $z is now state ", $in->varInt(), "\n";
+				break;
+			case JavaProtocol::PLAY_C_BLOCK_CHANGED_ACK:
+				echo "Block change ", $in->varInt(), " acknowledged\n";
+				break;
 			case JavaProtocol::PLAY_C_SYSTEM_CHAT:
 				echo "Chat: ", $in->nbt(), "\n";
 				break;
@@ -203,6 +223,13 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					break;
 				case 'command':
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CHAT_COMMAND))->string($arg));
+					break;
+				case 'break':
+				case 'place':
+					[$x, $y, $z] = array_map('intval', explode(' ', $arg));
+					$send($verb === 'break'
+						? (new PacketWriter(JavaProtocol::PLAY_S_PLAYER_ACTION))->varInt(0)->position($x, $y, $z)->byte(1)->varInt(++$sequence)
+						: (new PacketWriter(JavaProtocol::PLAY_S_USE_ITEM_ON))->varInt(0)->position($x, $y, $z)->varInt(1)->float(0.5)->float(1)->float(0.5)->bool(false)->bool(false)->varInt(++$sequence));
 					break;
 				case 'walk':
 					for ($i = 1; $i <= 20; ++$i) {
