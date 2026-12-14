@@ -294,12 +294,17 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				$entityId = $in->varInt();
 				while (($index = $in->byte()) !== 0xff) {
 					$type = $in->varInt();
-					if ($type !== 7) {
+					if ($type === 0) {
+						printf("Entity %d flags 0x%02x\n", $entityId, $in->byte());
+					} elseif ($type === 20) {
+						echo "Entity $entityId pose {$in->varInt()}\n";
+					} elseif ($type === 7) {
+						$count = $in->varInt();
+						echo "Entity $entityId holds ", $count > 0 ? "item {$in->varInt()} x$count" : 'nothing', "\n";
+						break;
+					} else {
 						break;
 					}
-					$count = $in->varInt();
-					echo "Entity $entityId holds ", $count > 0 ? "item {$in->varInt()} x$count" : 'nothing', "\n";
-					break;
 				}
 				break;
 			case JavaProtocol::PLAY_C_SET_EQUIPMENT:
@@ -359,6 +364,9 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					[$slot, $item, $count] = array_map('intval', array_pad(explode(' ', $arg), 3, '0'));
 					$packet = (new PacketWriter(JavaProtocol::PLAY_S_SET_CREATIVE_MODE_SLOT))->short($slot)->varInt($count);
 					$send($count > 0 ? $packet->varInt($item)->varInt(0)->varInt(0) : $packet);
+					break;
+				case 'input':
+					$send((new PacketWriter(JavaProtocol::PLAY_S_PLAYER_INPUT))->byte((int) $arg));
 					break;
 				case 'close':
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLOSE))->varInt((int) $arg));

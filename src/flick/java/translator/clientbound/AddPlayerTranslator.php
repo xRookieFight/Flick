@@ -31,7 +31,7 @@ final class AddPlayerTranslator implements BedrockTranslator
 		if ($type === null || $session->isOwnRuntimeId($packet->actorRuntimeId)) {
 			return;
 		}
-		$session->getEntities()->spawn(
+		$entity = $session->getEntities()->spawn(
 			$packet->actorRuntimeId,
 			$packet->abilities->getTargetActorUniqueId(),
 			$packet->uuid,
@@ -42,5 +42,6 @@ final class AddPlayerTranslator implements BedrockTranslator
 			$packet->pitch,
 			$packet->headYaw
 		);
+		$session->getEntities()->setMetadata($entity, $packet->metadata);
 	}
 }

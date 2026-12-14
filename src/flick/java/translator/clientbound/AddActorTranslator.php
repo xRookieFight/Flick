@@ -34,7 +34,7 @@ final class AddActorTranslator implements BedrockTranslator
 
 			return;
 		}
-		$session->getEntities()->spawn(
+		$entity = $session->getEntities()->spawn(
 			$packet->actorRuntimeId,
 			$packet->actorUniqueId,
 			Uuid::uuid4(),
@@ -45,5 +45,6 @@ final class AddActorTranslator implements BedrockTranslator
 			$packet->pitch,
 			$packet->headYaw
 		);
+		$session->getEntities()->setMetadata($entity, $packet->metadata);
 	}
 }

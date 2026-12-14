@@ -15,7 +15,14 @@ namespace flick\java\session;
 
 use flick\java\protocol\JavaProtocol;
 use flick\java\protocol\PacketWriter;
+use flick\java\protocol\TextComponent;
 use pocketmine\math\Vector3;
+use pocketmine\network\mcpe\protocol\types\entity\ByteMetadataProperty;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataFlags;
+use pocketmine\network\mcpe\protocol\types\entity\EntityMetadataProperties;
+use pocketmine\network\mcpe\protocol\types\entity\LongMetadataProperty;
+use pocketmine\network\mcpe\protocol\types\entity\MetadataProperty;
+use pocketmine\network\mcpe\protocol\types\entity\StringMetadataProperty;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use Ramsey\Uuid\UuidInterface;
 use function count;
@@ -32,6 +39,29 @@ final class EntityTracker
 	public const SLOT_CHEST = 4;
 	public const SLOT_HEAD = 5;
 	public const SLOT_BODY = 6;
+
+	private const DATA_FLAGS = 0;
+	private const DATA_CUSTOM_NAME = 2;
+	private const DATA_CUSTOM_NAME_VISIBLE = 3;
+	private const DATA_POSE = 6;
+	private const TYPE_BYTE = 0;
+	private const TYPE_OPTIONAL_COMPONENT = 6;
+	private const TYPE_BOOLEAN = 8;
+	private const TYPE_POSE = 20;
+	private const DATA_END = 0xff;
+
+	private const FLAG_ON_FIRE = 0x01;
+	private const FLAG_CROUCHING = 0x02;
+	private const FLAG_SPRINTING = 0x08;
+	private const FLAG_SWIMMING = 0x10;
+	private const FLAG_INVISIBLE = 0x20;
+	private const FLAG_GLIDING = 0x80;
+
+	private const POSE_STANDING = 0;
+	private const POSE_FALL_FLYING = 1;
+	private const POSE_SLEEPING = 2;
+	private const POSE_SWIMMING = 3;
+	private const POSE_CROUCHING = 5;
 
 	/** Java entity id 1 is our own player. */
 	private int $nextJavaId = 2;
@@ -110,6 +140,57 @@ final class EntityTracker
 		if ($headYaw !== $entity->headYaw) {
 			$entity->headYaw = $headYaw;
 			$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_ROTATE_HEAD))->varInt($entity->javaId)->angle($headYaw));
+		}
+	}
+
+	/**
+	 * Only the fields every Java entity has. Players keep their profile name, a custom name would only add a second tag.
+	 *
+	 * @param array<int, MetadataProperty> $metadata
+	 */
+	public function setMetadata(TrackedEntity $entity, array $metadata) : void
+	{
+		$writer = (new PacketWriter(JavaProtocol::PLAY_C_SET_ENTITY_DATA))->varInt($entity->javaId);
+		$written = false;
+
+		$flags = $metadata[EntityMetadataProperties::FLAGS] ?? null;
+		if ($flags instanceof LongMetadataProperty) {
+			$extra = $metadata[EntityMetadataProperties::FLAGS2] ?? null;
+			$has = static fn(int $flag) : bool => $flag < 64
+				? ($flags->getValue() & (1 << $flag)) !== 0
+				: $extra instanceof LongMetadataProperty && ($extra->getValue() & (1 << ($flag - 64))) !== 0;
+			$java = ($has(EntityMetadataFlags::ONFIRE) ? self::FLAG_ON_FIRE : 0)
+				| ($has(EntityMetadataFlags::SNEAKING) ? self::FLAG_CROUCHING : 0)
+				| ($has(EntityMetadataFlags::SPRINTING) ? self::FLAG_SPRINTING : 0)
+				| ($has(EntityMetadataFlags::SWIMMING) ? self::FLAG_SWIMMING : 0)
+				| ($has(EntityMetadataFlags::INVISIBLE) ? self::FLAG_INVISIBLE : 0)
+				| ($has(EntityMetadataFlags::GLIDING) ? self::FLAG_GLIDING : 0);
+			$pose = match (true) {
+				$has(EntityMetadataFlags::SLEEPING) => self::POSE_SLEEPING,
+				$has(EntityMetadataFlags::GLIDING) => self::POSE_FALL_FLYING,
+				$has(EntityMetadataFlags::SWIMMING) => self::POSE_SWIMMING,
+				$has(EntityMetadataFlags::SNEAKING) => self::POSE_CROUCHING,
+				default => self::POSE_STANDING,
+			};
+			$writer->byte(self::DATA_FLAGS)->varInt(self::TYPE_BYTE)->byte($java)
+				->byte(self::DATA_POSE)->varInt(self::TYPE_POSE)->varInt($pose);
+			$written = true;
+		}
+
+		$name = $metadata[EntityMetadataProperties::NAMETAG] ?? null;
+		if (!$entity->player && $name instanceof StringMetadataProperty) {
+			$writer->byte(self::DATA_CUSTOM_NAME)->varInt(self::TYPE_OPTIONAL_COMPONENT);
+			$name->getValue() === '' ? $writer->bool(false) : $writer->bool(true)->nbt(TextComponent::fromLegacy($name->getValue()));
+			$written = true;
+		}
+		$visible = $metadata[EntityMetadataProperties::ALWAYS_SHOW_NAMETAG] ?? null;
+		if (!$entity->player && $visible instanceof ByteMetadataProperty) {
+			$writer->byte(self::DATA_CUSTOM_NAME_VISIBLE)->varInt(self::TYPE_BOOLEAN)->bool($visible->getValue() === 1);
+			$written = true;
+		}
+
+		if ($written) {
+			$this->session->sendPlay($writer->byte(self::DATA_END));
 		}
 	}
 
