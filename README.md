@@ -1,0 +1,35 @@
+# Flick
+
+Flick is an [AquaRelay](https://github.com/altayofficial/AquaRelay) plugin that lets Minecraft: Java Edition clients join the Bedrock Edition servers behind the proxy. Translation happens inside the proxy, so backend servers see a normal Bedrock player and need no changes.
+
+Status: work in progress.
+
+## Supported versions
+
+* Java Edition 26.2 (protocol 776)
+* Every Bedrock version AquaRelay accepts on the backend side
+
+## Building
+
+```
+composer install
+composer build
+```
+
+Copy build/Flick.phar into the plugins folder of AquaRelay.
+
+## Tests
+
+The tests load AquaRelay's classes from a checkout, by default ../../AquaRelay next to this repository. Point AQUARELAY_PATH somewhere else if needed.
+
+```
+AQUARELAY_PATH=/path/to/AquaRelay composer test
+```
+
+## Credits
+
+Mapping data and the knowledge of many Java packet layouts come from [ViaBedrock](https://github.com/RaphiMC/ViaBedrock) by RK_01 and contributors, which is GPL-3.0 as well.
+
+## License
+
+GPL-3.0, see LICENSE.

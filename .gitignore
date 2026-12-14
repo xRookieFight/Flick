@@ -1,0 +1,6 @@
+/vendor/
+/build/
+/.idea/
+/.phpunit.cache/
+/.php-cs-fixer.cache
+*.phar
