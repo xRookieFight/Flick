@@ -1,0 +1,110 @@
+<?php
+
+/*
+ * Flick, Java Edition support for AquaRelay
+ * Copyright (C) 2026 xRookieFight
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, version 3.
+ */
+
+declare(strict_types=1);
+
+namespace flick\translator;
+
+use flick\protocol\JavaProtocol;
+use flick\translator\bedrock\ChunkRadiusUpdatedTranslator;
+use flick\translator\bedrock\CorrectPlayerMovePredictionTranslator;
+use flick\translator\bedrock\LevelChunkTranslator;
+use flick\translator\bedrock\MovePlayerTranslator;
+use flick\translator\bedrock\NetworkChunkPublisherUpdateTranslator;
+use flick\translator\bedrock\PlayStatusTranslator;
+use flick\translator\bedrock\SetPlayerGameTypeTranslator;
+use flick\translator\bedrock\StartGameTranslator;
+use flick\translator\bedrock\UpdateBlockTranslator;
+use flick\translator\java\AcceptTeleportationTranslator;
+use flick\translator\java\MovePlayerTranslator as JavaMovePlayerTranslator;
+use flick\translator\java\PlayerAbilitiesTranslator;
+use flick\translator\java\PlayerActionTranslator;
+use flick\translator\java\PlayerCommandTranslator;
+use flick\translator\java\PlayerInputTranslator;
+use flick\translator\java\SetCarriedItemTranslator;
+use flick\translator\java\UseItemOnTranslator;
+use flick\translator\java\UseItemTranslator;
+use pocketmine\network\mcpe\protocol\ChunkRadiusUpdatedPacket;
+use pocketmine\network\mcpe\protocol\CorrectPlayerMovePredictionPacket;
+use pocketmine\network\mcpe\protocol\DataPacket;
+use pocketmine\network\mcpe\protocol\LevelChunkPacket;
+use pocketmine\network\mcpe\protocol\MovePlayerPacket;
+use pocketmine\network\mcpe\protocol\NetworkChunkPublisherUpdatePacket;
+use pocketmine\network\mcpe\protocol\PlayStatusPacket;
+use pocketmine\network\mcpe\protocol\SetPlayerGameTypePacket;
+use pocketmine\network\mcpe\protocol\StartGamePacket;
+use pocketmine\network\mcpe\protocol\UpdateBlockPacket;
+
+/**
+ * Which translator handles which packet, in both directions.
+ */
+final class Translators
+{
+	/** @var array<class-string<DataPacket>, BedrockTranslator> */
+	private array $bedrock = [];
+	/** @var array<int, JavaTranslator> */
+	private array $java = [];
+
+	public static function createDefault() : self
+	{
+		$translators = new self();
+
+		$translators->registerBedrock(StartGamePacket::class, new StartGameTranslator());
+		$translators->registerBedrock(PlayStatusPacket::class, new PlayStatusTranslator());
+		$translators->registerBedrock(LevelChunkPacket::class, new LevelChunkTranslator());
+		$translators->registerBedrock(UpdateBlockPacket::class, new UpdateBlockTranslator());
+		$translators->registerBedrock(NetworkChunkPublisherUpdatePacket::class, new NetworkChunkPublisherUpdateTranslator());
+		$translators->registerBedrock(ChunkRadiusUpdatedPacket::class, new ChunkRadiusUpdatedTranslator());
+		$translators->registerBedrock(MovePlayerPacket::class, new MovePlayerTranslator());
+		$translators->registerBedrock(CorrectPlayerMovePredictionPacket::class, new CorrectPlayerMovePredictionTranslator());
+		$translators->registerBedrock(SetPlayerGameTypePacket::class, new SetPlayerGameTypeTranslator());
+
+		$translators->registerJava(JavaProtocol::PLAY_S_ACCEPT_TELEPORTATION, new AcceptTeleportationTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_POS, new JavaMovePlayerTranslator(true, false));
+		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_POS_ROT, new JavaMovePlayerTranslator(true, true));
+		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_ROT, new JavaMovePlayerTranslator(false, true));
+		$translators->registerJava(JavaProtocol::PLAY_S_MOVE_PLAYER_STATUS_ONLY, new JavaMovePlayerTranslator(false, false));
+		$translators->registerJava(JavaProtocol::PLAY_S_PLAYER_INPUT, new PlayerInputTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_PLAYER_COMMAND, new PlayerCommandTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_PLAYER_ABILITIES, new PlayerAbilitiesTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_SET_CARRIED_ITEM, new SetCarriedItemTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_PLAYER_ACTION, new PlayerActionTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_USE_ITEM_ON, new UseItemOnTranslator());
+		$translators->registerJava(JavaProtocol::PLAY_S_USE_ITEM, new UseItemTranslator());
+
+		return $translators;
+	}
+
+	/**
+	 * @template T of DataPacket
+	 * @param class-string<T>      $packet
+	 * @param BedrockTranslator<T> $translator
+	 */
+	public function registerBedrock(string $packet, BedrockTranslator $translator) : void
+	{
+		$this->bedrock[$packet] = $translator;
+	}
+
+	public function registerJava(int $packetId, JavaTranslator $translator) : void
+	{
+		$this->java[$packetId] = $translator;
+	}
+
+	public function getBedrock(DataPacket $packet) : ?BedrockTranslator
+	{
+		return $this->bedrock[$packet::class] ?? null;
+	}
+
+	public function getJava(int $packetId) : ?JavaTranslator
+	{
+		return $this->java[$packetId] ?? null;
+	}
+}

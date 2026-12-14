@@ -22,6 +22,7 @@ use flick\mapping\EntityMapper;
 use flick\mapping\ItemMapper;
 use flick\network\JavaNetworkInterface;
 use flick\session\JavaRegistries;
+use flick\translator\Translators;
 use flick\session\JavaSession;
 use pocketmine\network\mcpe\protocol\ProtocolInfo;
 use function dirname;
@@ -40,6 +41,7 @@ class Flick extends Plugin
 	private ItemMapper $items;
 	private EntityMapper $entities;
 	private BiomeMapper $biomes;
+	private Translators $translators;
 	private \OpenSSLAsymmetricKey $privateKey;
 	private string $publicKeyDer;
 	private bool $onlineMode;
@@ -73,6 +75,7 @@ class Flick extends Plugin
 		$this->items = ItemMapper::load($resources . '/mappings');
 		$this->entities = EntityMapper::load($resources . '/mappings');
 		$this->biomes = BiomeMapper::load($resources . '/mappings');
+		$this->translators = Translators::createDefault();
 		[$this->privateKey, $this->publicKeyDer] = JavaAuthUtils::generateKeyPair();
 
 		$address = (string) $config->getNested('java.address', '0.0.0.0');
@@ -151,6 +154,11 @@ class Flick extends Plugin
 	public function getBiomeMapper() : BiomeMapper
 	{
 		return $this->biomes;
+	}
+
+	public function getTranslators() : Translators
+	{
+		return $this->translators;
 	}
 
 	public function getPrivateKey() : \OpenSSLAsymmetricKey
