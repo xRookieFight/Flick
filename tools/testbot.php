@@ -321,6 +321,11 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					[$window, $slot, $button, $mode] = array_map('intval', array_pad(explode(' ', $arg), 4, '0'));
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLICK))->varInt($window)->varInt(0)->short($slot)->byte($button)->varInt($mode)->varInt(0)->bool(false));
 					break;
+				case 'creative':
+					[$slot, $item, $count] = array_map('intval', array_pad(explode(' ', $arg), 3, '0'));
+					$packet = (new PacketWriter(JavaProtocol::PLAY_S_SET_CREATIVE_MODE_SLOT))->short($slot)->varInt($count);
+					$send($count > 0 ? $packet->varInt($item)->varInt(0)->varInt(0) : $packet);
+					break;
 				case 'close':
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLOSE))->varInt((int) $arg));
 					break;

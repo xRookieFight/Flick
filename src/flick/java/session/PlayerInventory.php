@@ -18,9 +18,12 @@ use flick\java\protocol\PacketWriter;
 use pocketmine\network\mcpe\protocol\ItemStackRequestPacket;
 use pocketmine\network\mcpe\protocol\types\inventory\ContainerIds;
 use pocketmine\network\mcpe\protocol\types\inventory\ContainerUIIds;
+use pocketmine\network\mcpe\protocol\types\inventory\CreativeItemEntry;
 use pocketmine\network\mcpe\protocol\types\inventory\FullContainerName;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStack;
 use pocketmine\network\mcpe\protocol\types\inventory\ItemStackWrapper;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\CreativeCreateStackRequestAction;
+use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\DestroyStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\DropStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequest;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\ItemStackRequestAction;
@@ -29,6 +32,7 @@ use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\PlaceStackRequ
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\SwapStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackrequest\TakeStackRequestAction;
 use pocketmine\network\mcpe\protocol\types\inventory\stackresponse\ItemStackResponse;
+use pocketmine\network\mcpe\protocol\types\inventory\UIInventorySlotOffset;
 use pocketmine\network\mcpe\protocol\types\inventory\WindowTypes;
 use pocketmine\nbt\tag\CompoundTag;
 use function array_map;
@@ -86,6 +90,10 @@ final class PlayerInventory
 	private int $nextRequestId = -1;
 	/** @var array<int, array<int, array{int, int, ItemStackWrapper}>> request id to the slots it changed, as they were */
 	private array $pendingRequests = [];
+	/** @var CreativeItemEntry[] */
+	private array $creativeItems = [];
+	/** @var array<int, CreativeItemEntry>|null Java item id to the first creative entry giving it, built on first use */
+	private ?array $creativeByJava = null;
 
 	public function __construct(private readonly GameSession $session)
 	{
@@ -97,6 +105,7 @@ final class PlayerInventory
 	public function setItemNames(array $names) : void
 	{
 		$this->itemNames = $names;
+		$this->creativeByJava = null;
 	}
 
 	/**
@@ -271,7 +280,7 @@ final class PlayerInventory
 			return;
 		}
 		if ($actions[0] !== []) {
-			$this->session->getClient()->sendPacket(ItemStackRequestPacket::create([new ItemStackRequest($actions[1], $actions[0], [], 0)]));
+			$this->sendRequest($actions[1], $actions[0]);
 		}
 	}
 
@@ -439,6 +448,90 @@ final class PlayerInventory
 			new ItemStackRequestSlotInfo(new FullContainerName($source[2]), $source[1], $a->getStackId()),
 			new ItemStackRequestSlotInfo(new FullContainerName($other[2]), $other[1], $b->getStackId())
 		)], $requestId];
+	}
+
+	/**
+	 * @param CreativeItemEntry[] $entries
+	 */
+	public function setCreativeItems(array $entries) : void
+	{
+		$this->creativeItems = $entries;
+		$this->creativeByJava = null;
+	}
+
+	/**
+	 * The creative screen sets player inventory slots directly, slot -1 drops the item. Bedrock only creates what
+	 * its creative menu has, items that are not in there get undone.
+	 */
+	public function setCreativeSlot(int $javaSlot, ?int $javaItem, int $count) : void
+	{
+		$requestId = $this->nextRequestId;
+		$entry = null;
+		if ($javaItem !== null) {
+			$entry = $this->getCreativeEntry($javaItem);
+			if ($entry === null) {
+				$this->resync();
+
+				return;
+			}
+		}
+		$created = new ItemStackRequestSlotInfo(new FullContainerName(ContainerUIIds::CREATED_OUTPUT), UIInventorySlotOffset::CREATED_ITEM_OUTPUT, $requestId);
+
+		if ($javaSlot === -1) {
+			if ($entry !== null) {
+				$this->nextRequestId -= 2;
+				$this->sendRequest($requestId, [new CreativeCreateStackRequestAction($entry->getEntryId(), 1), new DropStackRequestAction($count, $created, false)]);
+			}
+
+			return;
+		}
+		$target = $this->toBedrockSlot(self::JAVA_WINDOW, $javaSlot);
+		if ($target === null) {
+			$this->resync();
+
+			return;
+		}
+		[$windowId, $slot, $uiContainer] = $target;
+		$item = $this->getItem($windowId, $slot);
+		$actions = [];
+		if (!$item->getItemStack()->isNull()) {
+			$actions[] = new DestroyStackRequestAction($item->getItemStack()->getCount(), new ItemStackRequestSlotInfo(new FullContainerName($uiContainer), $slot, $item->getStackId()));
+		}
+		$stack = ItemStack::null();
+		if ($entry !== null) {
+			$actions[] = new CreativeCreateStackRequestAction($entry->getEntryId(), 1);
+			$actions[] = new PlaceStackRequestAction($count, $created, new ItemStackRequestSlotInfo(new FullContainerName($uiContainer), $slot, 0));
+			$stack = self::withCount($entry->getItem(), $count);
+		}
+		if ($actions === []) {
+			return;
+		}
+		$this->begin($requestId, [[$windowId, $slot]]);
+		$this->setLocal($windowId, $slot, $stack, $requestId);
+		$this->sendRequest($requestId, $actions);
+	}
+
+	private function getCreativeEntry(int $javaItem) : ?CreativeItemEntry
+	{
+		if ($this->creativeByJava === null) {
+			$this->creativeByJava = [];
+			foreach ($this->creativeItems as $entry) {
+				$javaId = $this->toJavaItem($entry->getItem());
+				if ($javaId !== null && !isset($this->creativeByJava[$javaId])) {
+					$this->creativeByJava[$javaId] = $entry;
+				}
+			}
+		}
+
+		return $this->creativeByJava[$javaItem] ?? null;
+	}
+
+	/**
+	 * @param ItemStackRequestAction[] $actions
+	 */
+	private function sendRequest(int $requestId, array $actions) : void
+	{
+		$this->session->getClient()->sendPacket(ItemStackRequestPacket::create([new ItemStackRequest($requestId, $actions, [], 0)]));
 	}
 
 	/**
