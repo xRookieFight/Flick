@@ -342,7 +342,7 @@ final class JavaSession
 				$packet->string($property['signature']);
 			}
 		}
-		$this->send($packet);
+		$this->send($packet->uuid(Uuid::uuid4()));
 		$this->plugin->getLogger()->info("Flick: $this->username ($this->uuid) logged in from $this->ip");
 	}
 
