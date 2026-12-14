@@ -158,6 +158,11 @@ final class GameSession implements BedrockPacketListener
 		return $this->dimension;
 	}
 
+	public function getJavaEntityId() : int
+	{
+		return $this->javaEntityId;
+	}
+
 	public function getGameMode() : int
 	{
 		return $this->gameMode;

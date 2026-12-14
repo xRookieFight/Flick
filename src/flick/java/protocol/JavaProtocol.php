@@ -114,6 +114,7 @@ final class JavaProtocol
 	public const PLAY_C_START_CONFIGURATION = 118;
 	public const PLAY_C_SYSTEM_CHAT = 121;
 	public const PLAY_C_TAB_LIST = 122;
+	public const PLAY_C_TAKE_ITEM_ENTITY = 124;
 	public const PLAY_C_TELEPORT_ENTITY = 125;
 	public const PLAY_C_UPDATE_ATTRIBUTES = 131;
 

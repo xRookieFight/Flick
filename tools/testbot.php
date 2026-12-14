@@ -285,6 +285,26 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				// same as clicking the respawn button
 				$send((new PacketWriter(JavaProtocol::PLAY_S_CLIENT_COMMAND))->varInt(0));
 				break;
+			case JavaProtocol::PLAY_C_ADD_ENTITY:
+				$entityId = $in->varInt();
+				$in->uuid();
+				echo "Entity $entityId spawned with type ", $in->varInt(), "\n";
+				break;
+			case JavaProtocol::PLAY_C_SET_ENTITY_DATA:
+				$entityId = $in->varInt();
+				while (($index = $in->byte()) !== 0xff) {
+					$type = $in->varInt();
+					if ($type !== 7) {
+						break;
+					}
+					$count = $in->varInt();
+					echo "Entity $entityId holds ", $count > 0 ? "item {$in->varInt()} x$count" : 'nothing', "\n";
+					break;
+				}
+				break;
+			case JavaProtocol::PLAY_C_TAKE_ITEM_ENTITY:
+				echo "Entity {$in->varInt()} picked up by {$in->varInt()}\n";
+				break;
 			case JavaProtocol::PLAY_C_RESPAWN:
 				echo "Respawned in dimension type ", $in->varInt(), " ", $in->string(), "\n";
 				break;

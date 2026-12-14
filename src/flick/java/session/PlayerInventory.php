@@ -657,7 +657,7 @@ final class PlayerInventory
 	 * Java item stacks: count, then item id and an empty component patch when not empty. Items Java has no match for
 	 * show up as empty slots.
 	 */
-	private function writeItem(PacketWriter $writer, ItemStack $item) : PacketWriter
+	public function writeItem(PacketWriter $writer, ItemStack $item) : PacketWriter
 	{
 		$javaId = $this->toJavaItem($item);
 		if ($javaId === null || $item->getCount() <= 0) {
