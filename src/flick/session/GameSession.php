@@ -60,6 +60,7 @@ final class GameSession implements BedrockPacketListener
 	private const GAME_EVENT_CHANGE_GAME_MODE = 3;
 	private const GAME_EVENT_LEVEL_CHUNKS_LOAD_START = 13;
 	private const RESPAWN_KEEP_ATTRIBUTES_AND_DATA = 0x03;
+	private const DIMENSION_ACK_TIMEOUT = 40;
 
 	private BedrockClient $client;
 	private ?StartGamePacket $startGame = null;
@@ -94,6 +95,8 @@ final class GameSession implements BedrockPacketListener
 	private float $experienceProgress = 0.0;
 	private int $experienceLevel = 0;
 	private bool $dead = false;
+	private bool $awaitingDimensionAck = false;
+	private int $dimensionAckTicks = 0;
 	private bool $deathPending = false;
 	private ?Tag $deathMessage = null;
 
@@ -560,9 +563,6 @@ final class GameSession implements BedrockPacketListener
 		$this->respawn();
 	}
 
-	/**
-	 * Java builds a new player on respawn, so everything that lives on the player goes out again.
-	 */
 	private function respawn() : void
 	{
 		$this->dead = false;
@@ -574,12 +574,55 @@ final class GameSession implements BedrockPacketListener
 			return;
 		}
 
+		$this->sendJavaRespawn();
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(self::GAME_EVENT_LEVEL_CHUNKS_LOAD_START)->float(0));
+		$this->teleport();
+	}
+
+	/**
+	 * The proxy switches backends with this as well, hopping through another dimension when both use the same one.
+	 * Position is at the feet here.
+	 */
+	public function changeDimension(int $dimension, Vector3 $position) : void
+	{
+		$this->dimension = $dimension;
+		$this->awaitingDimensionAck = true;
+		$this->dimensionAckTicks = 0;
+		$this->chunkCenterX = $this->chunkCenterZ = null;
+		$this->movement->teleport($position);
+		if ($this->playing) {
+			$this->sendJavaRespawn();
+			$this->teleport();
+		}
+	}
+
+	/**
+	 * Bedrock tells the client the new dimension is ready, the client acks it back.
+	 */
+	public function onDimensionChangeAck() : void
+	{
+		if (!$this->awaitingDimensionAck) {
+			return;
+		}
+		$this->awaitingDimensionAck = false;
+		$zero = new BlockPosition(0, 0, 0);
+		$this->client->sendPacket(PlayerActionPacket::create($this->startGame?->actorRuntimeId ?? 0, PlayerAction::DIMENSION_CHANGE_ACK, $zero, $zero, 0));
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(self::GAME_EVENT_LEVEL_CHUNKS_LOAD_START)->float(0));
+		$this->teleport();
+	}
+
+	/**
+	 * Java builds a new player on respawn, so everything that lives on the player goes out again.
+	 */
+	private function sendJavaRespawn() : void
+	{
 		$this->session->send($this->writeSpawnInfo(new PacketWriter(JavaProtocol::PLAY_C_RESPAWN))->byte(self::RESPAWN_KEEP_ATTRIBUTES_AND_DATA));
 		$this->sendAbilities();
 		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_SET_HELD_SLOT))->varInt($this->hotbarSlot));
 		$this->inventory->sendContent();
-		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_GAME_EVENT))->byte(self::GAME_EVENT_LEVEL_CHUNKS_LOAD_START)->float(0));
-		$this->teleport();
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_SET_HEALTH))->float($this->health)->varInt($this->food)->float($this->saturation));
+		$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_SET_EXPERIENCE))->float($this->experienceProgress)->varInt($this->experienceLevel)->varInt(0));
+		$this->sendTime();
 	}
 
 	public function onViewDistanceChanged() : void
@@ -598,7 +641,12 @@ final class GameSession implements BedrockPacketListener
 	public function tick() : void
 	{
 		if ($this->spawned && $this->playing) {
-			$this->client->sendPacket($this->movement->build());
+			if (!$this->awaitingDimensionAck) {
+				$this->client->sendPacket($this->movement->build());
+			} elseif (++$this->dimensionAckTicks >= self::DIMENSION_ACK_TIMEOUT) {
+				// not every server sends its side of the ack, don't sit in limbo forever
+				$this->onDimensionChangeAck();
+			}
 			foreach ($this->blockAcks as $sequence) {
 				$this->session->send((new PacketWriter(JavaProtocol::PLAY_C_BLOCK_CHANGED_ACK))->varInt($sequence));
 			}
