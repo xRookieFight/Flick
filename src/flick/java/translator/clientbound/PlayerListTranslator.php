@@ -20,6 +20,7 @@ use flick\java\session\GameSession;
 use flick\java\translator\BedrockTranslator;
 use pocketmine\network\mcpe\protocol\DataPacket;
 use pocketmine\network\mcpe\protocol\PlayerListPacket;
+use Ramsey\Uuid\UuidInterface;
 use function count;
 use function preg_replace;
 use function substr;
@@ -52,24 +53,59 @@ final class PlayerListTranslator implements BedrockTranslator
 			$writer = (new PacketWriter(JavaProtocol::PLAY_C_PLAYER_INFO_REMOVE))->varInt(count($removed));
 			foreach ($removed as $entry) {
 				$writer->uuid($entry->uuid);
+				$session->unlistPlayer($entry->uuid);
 			}
 			$session->sendPlay($writer);
 		}
 		if ($added !== []) {
-			$writer = (new PacketWriter(JavaProtocol::PLAY_C_PLAYER_INFO_UPDATE))
-				->byte(self::ACTION_ADD_PLAYER | self::ACTION_UPDATE_GAME_MODE | self::ACTION_UPDATE_LISTED | self::ACTION_UPDATE_DISPLAY_NAME)
-				->varInt(count($added));
+			$players = [];
 			foreach ($added as $entry) {
-				$writer->uuid($entry->uuid)
-					->string(self::profileName($entry->username))
-					->varInt(0)
-					->varInt(0)
-					->bool(true)
-					->bool(true)
-					->nbt(TextComponent::fromLegacy($entry->username));
+				$session->listPlayer($entry->uuid, $entry->username, $entry->xboxUserId);
+				$players[] = [$entry->uuid, $entry->username, self::properties($session, $entry->username, $entry->xboxUserId)];
 			}
-			$session->sendPlay($writer);
+			$session->sendPlay(self::addPlayers($players));
 		}
+	}
+
+	/**
+	 * @param list<array{UuidInterface, string, list<array{name: string, value: string, signature: ?string}>}> $players
+	 */
+	public static function addPlayers(array $players) : PacketWriter
+	{
+		$writer = (new PacketWriter(JavaProtocol::PLAY_C_PLAYER_INFO_UPDATE))
+			->byte(self::ACTION_ADD_PLAYER | self::ACTION_UPDATE_GAME_MODE | self::ACTION_UPDATE_LISTED | self::ACTION_UPDATE_DISPLAY_NAME)
+			->varInt(count($players));
+		foreach ($players as [$uuid, $username, $properties]) {
+			$writer->uuid($uuid)
+				->string(self::profileName($username))
+				->varInt(count($properties));
+			foreach ($properties as $property) {
+				$writer->string($property['name'])->string($property['value'])->bool($property['signature'] !== null);
+				if ($property['signature'] !== null) {
+					$writer->string($property['signature']);
+				}
+			}
+			$writer->varInt(0)
+				->varInt(0)
+				->bool(true)
+				->bool(true)
+				->nbt(TextComponent::fromLegacy($username));
+		}
+		return $writer;
+	}
+
+	/**
+	 * Only Java players joined through Flick have no xuid, their Mojang skin is already signed.
+	 *
+	 * @return list<array{name: string, value: string, signature: ?string}>
+	 */
+	private static function properties(GameSession $session, string $username, string $xuid) : array
+	{
+		$edition = $session->getEdition();
+		if ($xuid === '') {
+			return $edition->getProfileProperties($username);
+		}
+		return $edition->getSkins()?->get($xuid) ?? [];
 	}
 
 	public static function profileName(string $username) : string

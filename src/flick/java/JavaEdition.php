@@ -28,6 +28,7 @@ use flick\java\network\JavaNetworkInterface;
 use flick\java\protocol\JavaProtocol;
 use flick\java\session\JavaRegistries;
 use flick\java\session\JavaSession;
+use flick\java\skin\SkinStore;
 use flick\java\translator\Translators;
 use function count;
 use function is_string;
@@ -49,6 +50,7 @@ final class JavaEdition implements Edition
 	private \OpenSSLAsymmetricKey $privateKey;
 	private string $publicKeyDer;
 	private bool $onlineMode;
+	private ?SkinStore $skins;
 	private int $compressionThreshold;
 	private string $motd;
 	private string $address;
@@ -60,6 +62,7 @@ final class JavaEdition implements Edition
 	public function __construct(private readonly Flick $flick, array $config)
 	{
 		$this->onlineMode = (bool) ($config['online-mode'] ?? true);
+		$this->skins = ($config['bedrock-skins'] ?? false) === true ? new SkinStore($this) : null;
 		$this->compressionThreshold = (int) ($config['compression-threshold'] ?? 256);
 		$motd = $config['motd'] ?? '';
 		$this->motd = is_string($motd) && $motd !== '' ? $motd : $flick->getServer()->getMotd();
@@ -123,6 +126,29 @@ final class JavaEdition implements Edition
 	public function getSessions() : array
 	{
 		return $this->network?->getSessions() ?? [];
+	}
+
+	/**
+	 * Mojang profile properties, the skin among them, of the Java player who shows up on Bedrock under this name.
+	 *
+	 * @return list<array{name: string, value: string, signature: ?string}>
+	 */
+	public function getProfileProperties(string $bedrockName) : array
+	{
+		foreach ($this->getSessions() as $session) {
+			if ($session->getProperties() !== [] && $this->flick->getBedrockName($session->getUsername()) === $bedrockName) {
+				return $session->getProperties();
+			}
+		}
+		return [];
+	}
+
+	/**
+	 * Null unless bedrock-skins is on in the config.
+	 */
+	public function getSkins() : ?SkinStore
+	{
+		return $this->skins;
 	}
 
 	public function getFlick() : Flick

@@ -106,21 +106,26 @@ final class EntityTracker
 		$this->uniqueIds[$uniqueId] = $runtimeId;
 		$this->javaIds[$entity->javaId] = $runtimeId;
 
-		$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_ADD_ENTITY))
-			->varInt($entity->javaId)
-			->uuid($uuid)
-			->varInt($javaType)
-			->double($position->x)
-			->double($position->y)
-			->double($position->z)
-			// low precision velocity, a single zero byte means standing still
-			->byte(0)
-			->angle($pitch)
-			->angle($yaw)
-			->angle($headYaw)
-			->varInt(0));
+		$this->writeAddEntity($entity, $javaType);
 
 		return $entity;
+	}
+
+	private function writeAddEntity(TrackedEntity $entity, int $javaType) : void
+	{
+		$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_ADD_ENTITY))
+			->varInt($entity->javaId)
+			->uuid($entity->uuid)
+			->varInt($javaType)
+			->double($entity->position->x)
+			->double($entity->position->y)
+			->double($entity->position->z)
+			// low precision velocity, a single zero byte means standing still
+			->byte(0)
+			->angle($entity->pitch)
+			->angle($entity->yaw)
+			->angle($entity->headYaw)
+			->varInt(0));
 	}
 
 	public function move(TrackedEntity $entity, Vector3 $position, float $yaw, float $pitch, float $headYaw, bool $onGround) : void
@@ -210,6 +215,20 @@ final class EntityTracker
 			$this->session->getInventory()->writeItem($writer, $item);
 		}
 		$this->session->sendPlay($writer);
+	}
+
+	/**
+	 * Spawns a player entity again so the client picks up a changed tab list profile, its skin is only read at spawn.
+	 */
+	public function respawnPlayer(UuidInterface $uuid, int $javaType) : void
+	{
+		foreach ($this->entities as $entity) {
+			if ($entity->player && $entity->uuid->equals($uuid)) {
+				$this->session->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_REMOVE_ENTITIES))->varIntArray([$entity->javaId]));
+				$this->writeAddEntity($entity, $javaType);
+				return;
+			}
+		}
 	}
 
 	public function remove(int $runtimeId) : void

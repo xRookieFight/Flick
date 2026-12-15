@@ -20,6 +20,7 @@ use flick\java\JavaEdition;
 use flick\java\protocol\JavaProtocol;
 use flick\java\protocol\PacketReader;
 use flick\java\protocol\PacketWriter;
+use flick\java\translator\clientbound\PlayerListTranslator;
 use flick\java\world\ChunkTranslator;
 use pocketmine\math\Vector3;
 use pocketmine\nbt\tag\StringTag;
@@ -40,6 +41,7 @@ use pocketmine\network\mcpe\protocol\types\inventory\TriggerType;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemOnEntityTransactionData;
 use pocketmine\network\mcpe\protocol\types\inventory\UseItemTransactionData;
 use pocketmine\network\mcpe\protocol\types\PlayerAction;
+use Ramsey\Uuid\UuidInterface;
 use function floor;
 use function max;
 use function min;
@@ -82,6 +84,8 @@ final class GameSession implements BedrockPacketListener
 	private BossBarTracker $bossBars;
 	private ScoreboardTracker $scoreboard;
 	private FormTracker $forms;
+	/** @var array<string, array{UuidInterface, string, string}> tab list players by uuid, with name and xuid */
+	private array $listed = [];
 	private PlayerInventory $inventory;
 	/** @var string[] play packets that arrived while the client was still configuring */
 	private array $pending = [];
@@ -425,6 +429,34 @@ final class GameSession implements BedrockPacketListener
 			->position((int) floor($position->x), (int) floor($position->y), (int) floor($position->z))
 			->int($data)
 			->bool(false));
+	}
+
+	public function listPlayer(UuidInterface $uuid, string $username, string $xuid) : void
+	{
+		$this->listed[$uuid->toString()] = [$uuid, $username, $xuid];
+	}
+
+	public function unlistPlayer(UuidInterface $uuid) : void
+	{
+		unset($this->listed[$uuid->toString()]);
+	}
+
+	/**
+	 * @param list<array{name: string, value: string, signature: ?string}> $properties
+	 */
+	public function onSkinLoaded(string $xuid, array $properties) : void
+	{
+		$playerType = $this->getEdition()->getEntityMapper()->toJava('minecraft:player');
+		foreach ($this->listed as [$uuid, $username, $listedXuid]) {
+			if ($listedXuid !== $xuid) {
+				continue;
+			}
+			$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_PLAYER_INFO_REMOVE))->varInt(1)->uuid($uuid));
+			$this->sendPlay(PlayerListTranslator::addPlayers([[$uuid, $username, $properties]]));
+			if ($playerType !== null) {
+				$this->entities->respawnPlayer($uuid, $playerType);
+			}
+		}
 	}
 
 	public function isOwnRuntimeId(int $actorRuntimeId) : bool

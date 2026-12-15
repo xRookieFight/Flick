@@ -9,6 +9,10 @@ Status: work in progress.
 * Java Edition 26.2 (protocol 776)
 * Every Bedrock version AquaRelay accepts on the backend side
 
+## Skins
+
+Java clients only show skins Mojang signed. Java players keep their own skin for each other. Bedrock players show up as Steve or Alex unless bedrock-skins is turned on in the java section of the config, which looks up their skin through the [GeyserMC API](https://api.geysermc.org) by xuid. That API only knows players who joined a Geyser server before.
+
 ## Layout
 
 Flick is split so more clients than Java Edition can be added later.

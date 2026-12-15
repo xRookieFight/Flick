@@ -12,6 +12,10 @@ java:
   motd: ""
   # Packets bigger than this are compressed, -1 turns compression off
   compression-threshold: 256
+  # Shows Bedrock players with their own skin instead of Steve or Alex. Java clients only load skins Mojang signed,
+  # so this asks the GeyserMC API (api.geysermc.org) for each Bedrock player's xuid. It only finds players who
+  # joined a Geyser server before. Leave it off to send nothing to third parties.
+  bedrock-skins: false
 
 bedrock:
   # Bedrock protocol Flick speaks to the proxy, 0 uses the newest one AquaRelay knows.

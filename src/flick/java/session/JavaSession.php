@@ -109,6 +109,11 @@ final class JavaSession
 		return $this->properties;
 	}
 
+	public function getGame() : ?GameSession
+	{
+		return $this->game;
+	}
+
 	public function getIp() : string
 	{
 		return $this->ip;
