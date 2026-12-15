@@ -21,4 +21,4 @@ bedrock:
 players:
   # Put in front of Java player names, so they cannot clash with Bedrock names. Bedrock servers only accept
   # letters, digits, underscores and spaces, the whole name is cut to 16 characters.
-  name-prefix: ""
+  name-prefix: "_"

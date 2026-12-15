@@ -49,7 +49,7 @@ class Flick extends Plugin
 		$this->saveDefaultConfig();
 		$config = $this->getConfig() ?? throw new \RuntimeException('Flick has no config');
 
-		$prefix = $config->getNested('players.name-prefix', '');
+		$prefix = $config->getNested('players.name-prefix', '_');
 		$this->namePrefix = is_string($prefix) ? $prefix : '';
 
 		$protocol = $config->getNested('bedrock.protocol', 0);
