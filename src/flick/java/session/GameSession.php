@@ -235,7 +235,14 @@ final class GameSession implements BedrockPacketListener
 		if ($this->startGame === null && !$packet instanceof StartGamePacket) {
 			return;
 		}
-		$this->getEdition()->getTranslators()->getBedrock($packet)?->translate($this, $packet);
+		try {
+			$this->getEdition()->getTranslators()->getBedrock($packet)?->translate($this, $packet);
+		} catch (\Throwable $e) {
+			// one odd packet should not take the proxy down, the Java client just misses it
+			$logger = $this->getEdition()->getLogger();
+			$logger->error('Flick: could not translate ' . $packet->getName() . " for {$this->session->getUsername()}");
+			$logger->logException($e);
+		}
 	}
 
 	public function handleJavaPacket(int $id, PacketReader $in) : void
