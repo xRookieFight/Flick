@@ -112,6 +112,7 @@ final class JavaProtocol
 	public const PLAY_C_SET_TITLE_TEXT = 114;
 	public const PLAY_C_SET_TITLES_ANIMATION = 115;
 	public const PLAY_C_SOUND = 117;
+	public const PLAY_C_STOP_SOUND = 119;
 	public const PLAY_C_START_CONFIGURATION = 118;
 	public const PLAY_C_SYSTEM_CHAT = 121;
 	public const PLAY_C_TAB_LIST = 122;

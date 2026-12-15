@@ -343,6 +343,17 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				$score = $in->varInt();
 				echo "Score $owner in $objective = $score", $in->bool() ? ' as ' . $in->nbt() : '', "\n";
 				break;
+			case JavaProtocol::PLAY_C_SOUND:
+				$holder = $in->varInt();
+				$sound = $holder === 0 ? $in->string() : 'registry ' . ($holder - 1);
+				if ($holder === 0 && $in->bool()) {
+					$in->float();
+				}
+				echo "Sound $sound source {$in->varInt()}", sprintf(' at %.1f %.1f %.1f', $in->int() / 8, $in->int() / 8, $in->int() / 8), sprintf(' volume %.2f pitch %.2f', $in->float(), $in->float()), "\n";
+				break;
+			case JavaProtocol::PLAY_C_STOP_SOUND:
+				echo "Stop sound flags {$in->byte()}\n";
+				break;
 			case JavaProtocol::PLAY_C_SHOW_DIALOG:
 				echo "Dialog {$in->varInt()}: {$in->nbt()}\n";
 				break;

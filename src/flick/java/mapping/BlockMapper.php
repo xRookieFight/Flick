@@ -22,6 +22,7 @@ final class BlockMapper
 	private array $byHash;
 	private array $byRuntimeId;
 	private array $hashes;
+	private ?array $runtimeIds = null;
 	private int $javaAir;
 	private int $javaStateCount;
 	/** @var array<int, true> */
@@ -60,6 +61,12 @@ final class BlockMapper
 	public function hashOfRuntimeId(int $runtimeId) : ?int
 	{
 		return $this->hashes[$runtimeId] ?? null;
+	}
+
+	public function runtimeIdOfHash(int $hash) : ?int
+	{
+		$this->runtimeIds ??= array_flip($this->hashes);
+		return $this->runtimeIds[$hash < 0 ? $hash + 0x100000000 : $hash] ?? null;
 	}
 
 	public function getJavaAir() : int

@@ -369,6 +369,55 @@ function generateBiomes(string $data, string $bedrock) : array
 	return $biomes;
 }
 
+function soundRange(mixed $value) : array
+{
+	return is_array($value) ? [(float) $value[0], (float) $value[1]] : [(float) ($value ?? 1), (float) ($value ?? 1)];
+}
+
+function generateSounds(string $data, array $palette) : array
+{
+	// order of the Java SoundSource enum
+	$sources = ['MASTER', 'MUSIC', 'RECORDS', 'WEATHER', 'BLOCKS', 'HOSTILE', 'NEUTRAL', 'PLAYERS', 'AMBIENT', 'VOICE', 'UI'];
+	$categories = readJson("$data/custom/sound_category_mappings.json");
+	$bedrockSounds = readJson("$data/bedrock/sounds.json");
+	$sounds = [];
+	foreach (readJson("$data/custom/sound_mappings.json") as $bedrock => $java) {
+		$source = array_search($categories[$bedrockSounds[$bedrock] ?? ''] ?? 'MASTER', $sources, true);
+		$sounds[$bedrock] = [$java, $source === false ? 0 : $source];
+	}
+	report('Sounds', count($sounds), count($bedrockSounds));
+
+	$events = [];
+	foreach (readJson("$data/bedrock/level_sound_event_mappings.json") as $event => $variants) {
+		foreach ($variants ?? [] as $key => $sound) {
+			if (isset($sounds[$sound['sound']])) {
+				$events[$event][$key] = [$sound['sound'], ...soundRange($sound['volume'] ?? null), ...soundRange($sound['pitch'] ?? null)];
+			}
+		}
+	}
+
+	$blockSounds = readJson("$data/bedrock/block_sounds.json");
+	$types = array_values(array_unique($blockSounds));
+	sort($types);
+	$typeIds = array_flip($types);
+	$stone = $typeIds['stone'];
+	$blocks = [];
+	foreach ($palette as $name => $variants) {
+		$type = $typeIds[$blockSounds[$name] ?? 'stone'] ?? $stone;
+		foreach ($variants as $_) {
+			$blocks[] = $type;
+		}
+	}
+
+	return [
+		'sounds' => $sounds,
+		'events' => $events,
+		'notes' => array_values(readJson("$data/custom/note_block_instrument_mappings.json")),
+		'block_sound_types' => $types,
+		'block_sounds' => $blocks,
+	];
+}
+
 if ($argc < 3 || $argc > 4) {
 	fwrite(STDERR, "Usage: php tools/mappings/generate.php <ViaBedrock> <BedrockData> [output]\n");
 	exit(1);
@@ -391,3 +440,4 @@ writeJson("$output/blocks.json", generateBlocks($data, $palette, $java['blocksta
 writeJson("$output/items.json", generateItems($data, $bedrock, $palette, $java['items']));
 writeJson("$output/entities.json", generateEntities($data, $bedrock, $java['entities']));
 writeJson("$output/biomes.json", generateBiomes($data, $bedrock));
+writeJson("$output/sounds.json", generateSounds($data, $palette));

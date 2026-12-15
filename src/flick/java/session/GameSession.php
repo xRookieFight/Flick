@@ -43,6 +43,9 @@ use pocketmine\network\mcpe\protocol\types\PlayerAction;
 use function floor;
 use function max;
 use function min;
+use function random_int;
+use const PHP_INT_MAX;
+use const PHP_INT_MIN;
 
 /**
  * State of one Java player and their Bedrock session once the Java login is done. The translators do the packet work.
@@ -349,6 +352,31 @@ final class GameSession implements BedrockPacketListener
 		$blocks = $this->getEdition()->getBlockMapper();
 
 		return $this->startGame?->blockNetworkIdsAreHashes ? $blocks->toJavaByHash($bedrockId) : $blocks->toJavaByRuntimeId($bedrockId);
+	}
+
+	public function toBedrockRuntimeId(int $bedrockId) : ?int
+	{
+		return $this->startGame?->blockNetworkIdsAreHashes ? $this->getEdition()->getBlockMapper()->runtimeIdOfHash($bedrockId) : $bedrockId;
+	}
+
+	public function playSound(string $bedrockSound, Vector3 $position, float $volume, float $pitch) : void
+	{
+		$sound = $this->getEdition()->getSoundMapper()->toJava($bedrockSound);
+		if ($sound === null) {
+			return;
+		}
+		// inline sound event, so the id does not have to match the client's registry
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_SOUND))
+			->varInt(0)
+			->string($sound[0])
+			->bool(false)
+			->varInt($sound[1])
+			->int((int) floor($position->x * 8))
+			->int((int) floor($position->y * 8))
+			->int((int) floor($position->z * 8))
+			->float($volume)
+			->float($pitch)
+			->long(random_int(PHP_INT_MIN, PHP_INT_MAX)));
 	}
 
 	public function isOwnRuntimeId(int $actorRuntimeId) : bool

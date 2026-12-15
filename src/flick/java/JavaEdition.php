@@ -22,6 +22,7 @@ use flick\java\mapping\BiomeMapper;
 use flick\java\mapping\BlockMapper;
 use flick\java\mapping\EntityMapper;
 use flick\java\mapping\ItemMapper;
+use flick\java\mapping\SoundMapper;
 use flick\java\network\JavaNetworkInterface;
 use flick\java\protocol\JavaProtocol;
 use flick\java\session\JavaRegistries;
@@ -40,6 +41,7 @@ final class JavaEdition implements Edition
 	private BlockMapper $blocks;
 	private ItemMapper $items;
 	private EntityMapper $entities;
+	private SoundMapper $sounds;
 	private BiomeMapper $biomes;
 	private Translators $translators;
 	private \OpenSSLAsymmetricKey $privateKey;
@@ -68,6 +70,7 @@ final class JavaEdition implements Edition
 		$this->items = ItemMapper::load($resources . '/mappings');
 		$this->entities = EntityMapper::load($resources . '/mappings');
 		$this->biomes = BiomeMapper::load($resources . '/mappings');
+		$this->sounds = SoundMapper::load($resources . '/mappings');
 		$this->translators = Translators::createDefault();
 		[$this->privateKey, $this->publicKeyDer] = JavaAuthUtils::generateKeyPair();
 	}
@@ -157,6 +160,11 @@ final class JavaEdition implements Edition
 	public function getBiomeMapper() : BiomeMapper
 	{
 		return $this->biomes;
+	}
+
+	public function getSoundMapper() : SoundMapper
+	{
+		return $this->sounds;
 	}
 
 	public function getTranslators() : Translators
