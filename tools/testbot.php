@@ -351,6 +351,23 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				}
 				echo "Sound $sound source {$in->varInt()}", sprintf(' at %.1f %.1f %.1f', $in->int() / 8, $in->int() / 8, $in->int() / 8), sprintf(' volume %.2f pitch %.2f', $in->float(), $in->float()), "\n";
 				break;
+			case JavaProtocol::PLAY_C_LEVEL_EVENT:
+				$event = $in->int();
+				[$x, $y, $z] = $in->position();
+				echo "Level event $event at $x $y $z data {$in->int()}\n";
+				break;
+			case JavaProtocol::PLAY_C_LEVEL_PARTICLES:
+				$in->bool();
+				$in->bool();
+				$x = $in->double();
+				$y = $in->double();
+				$z = $in->double();
+				$in->get(16);
+				echo sprintf('Particles at %.1f %.1f %.1f', $x, $y, $z), " count {$in->int()} type {$in->varInt()}\n";
+				break;
+			case JavaProtocol::PLAY_C_GAME_EVENT:
+				echo "Game event {$in->byte()} value {$in->float()}\n";
+				break;
 			case JavaProtocol::PLAY_C_STOP_SOUND:
 				echo "Stop sound flags {$in->byte()}\n";
 				break;

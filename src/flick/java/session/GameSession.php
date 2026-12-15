@@ -379,6 +379,47 @@ final class GameSession implements BedrockPacketListener
 			->long(random_int(PHP_INT_MIN, PHP_INT_MAX)));
 	}
 
+	/**
+	 * @param array{int, float, float, float, float, int, list<array{string, int|float}>} $particle
+	 */
+	public function spawnParticle(array $particle, Vector3 $position, int $data = 0, ?int $count = null) : void
+	{
+		[$id, $offsetX, $offsetY, $offsetZ, $speed, $defaultCount, $arguments] = $particle;
+		$writer = (new PacketWriter(JavaProtocol::PLAY_C_LEVEL_PARTICLES))
+			->bool(false)
+			->bool(false)
+			->double($position->x)
+			->double($position->y)
+			->double($position->z)
+			->float($offsetX)
+			->float($offsetY)
+			->float($offsetZ)
+			->float($speed)
+			->int($count ?? $defaultCount)
+			->varInt($id);
+		foreach ($arguments as [$type, $value]) {
+			match ($type) {
+				'var_int' => $writer->varInt((int) $value),
+				'int' => $writer->int((int) $value),
+				'float' => $writer->float((float) $value),
+				'double' => $writer->double((float) $value),
+				'block_data' => $writer->varInt($this->toJavaBlockState($data)),
+				'color_data' => $writer->int((0xff << 24) | ($data & 0xffffff)),
+				default => null,
+			};
+		}
+		$this->sendPlay($writer);
+	}
+
+	public function levelEvent(int $event, Vector3 $position, int $data) : void
+	{
+		$this->sendPlay((new PacketWriter(JavaProtocol::PLAY_C_LEVEL_EVENT))
+			->int($event)
+			->position((int) floor($position->x), (int) floor($position->y), (int) floor($position->z))
+			->int($data)
+			->bool(false));
+	}
+
 	public function isOwnRuntimeId(int $actorRuntimeId) : bool
 	{
 		return $actorRuntimeId === $this->startGame?->actorRuntimeId;

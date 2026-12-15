@@ -418,6 +418,110 @@ function generateSounds(string $data, array $palette) : array
 	];
 }
 
+function readEnum(string $path) : array
+{
+	preg_match_all('/^\s+(\w+)\((-?(?:0x[0-9a-fA-F]+|\d+))\)/m', file_get_contents($path), $matches, PREG_SET_ORDER);
+	$values = [];
+	foreach ($matches as [, $name, $value]) {
+		$values[$name] = intval($value, 0);
+	}
+	return $values;
+}
+
+function particle(mixed $mapping, array $particles, array $javaStates) : ?array
+{
+	if (is_string($mapping)) {
+		$mapping = ['particle' => $mapping];
+	}
+	if (!is_array($mapping)) {
+		return null;
+	}
+	$id = array_search(substr($mapping['particle'], strlen('minecraft:')), $particles, true);
+	if ($id === false) {
+		throw new RuntimeException("Unknown Java particle {$mapping['particle']}");
+	}
+	$arguments = [];
+	foreach ($mapping['arguments'] ?? [] as $argument) {
+		$arguments[] = match ($argument['type']) {
+			'block_state' => ['var_int', $javaStates[stateKey(...parseState($argument['value']))] ?? throw new RuntimeException("Unknown Java state {$argument['value']}")],
+			'var_int', 'int', 'float', 'double' => [$argument['type'], $argument['value']],
+			default => null,
+		};
+		if (end($arguments) === null) {
+			return null;
+		}
+	}
+	return [$id, (float) ($mapping['offset_x'] ?? 0), (float) ($mapping['offset_y'] ?? 0), (float) ($mapping['offset_z'] ?? 0), (float) ($mapping['speed'] ?? 0), (int) ($mapping['count'] ?? 0), $arguments];
+}
+
+function generateEffects(string $via, string $data, array $javaStateList, array $particles) : array
+{
+	$javaStates = [];
+	foreach ($javaStateList as $id => $state) {
+		$javaStates[stateKey(...parseState($state))] = $id;
+	}
+	$enums = "$via/src/main/java/net/raphimc/viabedrock/protocol/data/enums";
+	$bedrockEvents = readEnum("$enums/bedrock/generated/LevelEvent.java");
+	$javaEvents = readEnum("$enums/java/LevelEvent.java");
+	$particleTypes = readEnum("$enums/bedrock/generated/ParticleType.java");
+
+	$levelEvents = [];
+	foreach (readJson("$data/custom/level_event_mappings.json") as $name => $mapping) {
+		$id = $bedrockEvents[$name] ?? throw new RuntimeException("Unknown Bedrock level event $name");
+		if (is_string($mapping)) {
+			$levelEvents[$id] = ['event', $javaEvents[$mapping], null];
+		} elseif (isset($mapping['sound'])) {
+			$pitchFromData = in_array($name, ['SoundClick', 'SoundClickFail', 'SoundOpenDoor', 'SoundFizz', 'SoundInfinityArrowPickup', 'SoundAmethystResonate'], true);
+			$levelEvents[$id] = ['sound', $mapping['sound'], isset($mapping['event']) ? $javaEvents[$mapping['event']] : null, $mapping['data'] ?? null, $pitchFromData];
+		} elseif (isset($mapping['event'])) {
+			$levelEvents[$id] = ['event', $javaEvents[$mapping['event']], $mapping['data'] ?? null];
+		} elseif (($particle = particle($mapping, $particles, $javaStates)) !== null) {
+			$levelEvents[$id] = ['particle', $particle];
+		}
+	}
+	report('Level events', count($levelEvents), count($bedrockEvents));
+
+	// arguments the event data fills in, block_data is a Bedrock block and color_data an RGB colour
+	$fromData = [
+		'Terrain' => [['block_data', 0]],
+		'BrushDust' => [['block_data', 0]],
+		'FallingDust' => [['color_data', 0], ['color_data', 0], ['float', 1]],
+		'MobSpell' => [['color_data', 0]],
+		'MobSpellAmbient' => [['color_data', 0]],
+		'MobSpellInstantaneous' => [['color_data', 0]],
+	];
+	$levelEventParticles = [];
+	foreach (readJson("$data/custom/level_event_particle_mappings.json") as $name => $mapping) {
+		if (str_starts_with($name, 'Eyeblossom')) {
+			continue;
+		}
+		$particle = particle($mapping, $particles, $javaStates);
+		if ($particle !== null && isset($fromData[$name])) {
+			$particle[6] = $fromData[$name];
+		}
+		if ($particle !== null) {
+			$levelEventParticles[$particleTypes[$name] ?? throw new RuntimeException("Unknown Bedrock particle type $name")] = $particle;
+		}
+	}
+	report('Level event particles', count($levelEventParticles), count($particleTypes));
+
+	$namedParticles = [];
+	$named = readJson("$data/custom/particle_mappings.json");
+	foreach ($named as $name => $mapping) {
+		$particle = particle($mapping, $particles, $javaStates);
+		if ($particle !== null) {
+			$namedParticles[$name] = $particle;
+		}
+	}
+	report('Particles', count($namedParticles), count($named));
+
+	return [
+		'level_events' => $levelEvents,
+		'level_event_particles' => $levelEventParticles,
+		'particles' => $namedParticles,
+	];
+}
+
 if ($argc < 3 || $argc > 4) {
 	fwrite(STDERR, "Usage: php tools/mappings/generate.php <ViaBedrock> <BedrockData> [output]\n");
 	exit(1);
@@ -441,3 +545,4 @@ writeJson("$output/items.json", generateItems($data, $bedrock, $palette, $java['
 writeJson("$output/entities.json", generateEntities($data, $bedrock, $java['entities']));
 writeJson("$output/biomes.json", generateBiomes($data, $bedrock));
 writeJson("$output/sounds.json", generateSounds($data, $palette));
+writeJson("$output/effects.json", generateEffects($argv[1], $data, $java['blockstates'], $java['particles']));

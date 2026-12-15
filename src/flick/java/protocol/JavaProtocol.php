@@ -77,6 +77,7 @@ final class JavaProtocol
 	public const PLAY_C_KEEP_ALIVE = 44;
 	public const PLAY_C_LEVEL_CHUNK_WITH_LIGHT = 45;
 	public const PLAY_C_LEVEL_EVENT = 46;
+	public const PLAY_C_LEVEL_PARTICLES = 47;
 	public const PLAY_C_LOGIN = 49;
 	public const PLAY_C_MOVE_ENTITY_POS = 53;
 	public const PLAY_C_MOVE_ENTITY_POS_ROT = 54;
