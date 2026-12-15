@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+
+env:
+  PHP_VERSION: "8.4"
+
+jobs:
+  test:
+    name: Lint, test and build
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Flick
+        uses: actions/checkout@v7
+        with:
+          path: Flick
+
+      - name: Checkout AquaRelay
+        uses: actions/checkout@v7
+        with:
+          repository: altayofficial/AquaRelay
+          ref: stable
+          path: AquaRelay
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          extensions: gmp, sockets, openssl, zlib, mbstring
+          ini-values: phar.readonly=0
+          tools: composer
+
+      - name: Restore Composer cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/composer
+          key: composer-${{ env.PHP_VERSION }}-${{ hashFiles('Flick/composer.lock', 'AquaRelay/composer.lock') }}
+          restore-keys: composer-${{ env.PHP_VERSION }}-
+
+      - name: Install AquaRelay dependencies
+        working-directory: AquaRelay
+        run: composer install --ignore-platform-reqs --prefer-dist --no-interaction --no-progress
+
+      - name: Validate composer.json
+        working-directory: Flick
+        run: composer validate --strict
+
+      - name: Install Flick dependencies
+        working-directory: Flick
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Syntax check
+        working-directory: Flick
+        run: find src tests scripts tools -name "*.php" -print0 | xargs -0 -n1 -P4 php -l > /dev/null
+
+      - name: Run tests
+        working-directory: Flick
+        env:
+          AQUARELAY_PATH: ${{ github.workspace }}/AquaRelay
+        run: vendor/bin/phpunit
+
+      - name: Build Flick.phar
+        working-directory: Flick
+        run: composer build
+
+      - name: Upload Flick.phar
+        uses: actions/upload-artifact@v7
+        with:
+          name: Flick
+          path: Flick/build/Flick.phar

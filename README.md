@@ -38,6 +38,10 @@ The tests load AquaRelay's classes from a checkout, by default ../../AquaRelay n
 AQUARELAY_PATH=/path/to/AquaRelay composer test
 ```
 
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Security issues go through [SECURITY.md](SECURITY.md).
+
 ## Credits
 
 Mapping data and the knowledge of many Java packet layouts come from [ViaBedrock](https://github.com/RaphiMC/ViaBedrock) by RK_01 and contributors, which is GPL-3.0 as well.

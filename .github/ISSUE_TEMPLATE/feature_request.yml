@@ -1,0 +1,20 @@
+name: Feature request
+description: Something Java players miss or could do better
+labels: ["enhancement"]
+body:
+  - type: textarea
+    attributes:
+      label: What is missing
+      description: What Bedrock feature does not reach Java players, or what would make Flick easier to run.
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: How it should work
+      description: What a Java player or server owner should see.
+
+  - type: textarea
+    attributes:
+      label: Anything else
+      description: Links, screenshots or how other projects handle it.

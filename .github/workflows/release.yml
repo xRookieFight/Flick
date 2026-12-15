@@ -1,0 +1,55 @@
+name: Release
+
+on:
+  push:
+    tags: [ "[0-9]+.[0-9]+.[0-9]+" ]
+
+env:
+  PHP_VERSION: "8.4"
+
+jobs:
+  release:
+    name: Build and publish the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@2.40.0
+        with:
+          php-version: ${{ env.PHP_VERSION }}
+          ini-values: phar.readonly=0
+          extensions: yaml
+
+      - name: Check version and changelog
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          PLUGIN_VERSION=$(php -r 'echo yaml_parse_file("plugin.yml")["version"];')
+          if [ "$PLUGIN_VERSION" != "$VERSION" ]; then
+            echo "plugin.yml says $PLUGIN_VERSION but the tag is $VERSION"
+            exit 1
+          fi
+          if [ ! -f "changelogs/$VERSION.md" ]; then
+            echo "changelogs/$VERSION.md is missing"
+            exit 1
+          fi
+
+      - name: Build Flick.phar
+        run: php scripts/build.php
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.ref_name }}
+        run: |
+          {
+            tail -n +2 "changelogs/$VERSION.md"
+            echo
+            echo "Found a bug? Report it on the [issue tracker](${{ github.server_url }}/${{ github.repository }}/issues)."
+          } > release-notes.md
+          gh release create "$VERSION" build/Flick.phar --title "Flick $VERSION" --notes-file release-notes.md --verify-tag

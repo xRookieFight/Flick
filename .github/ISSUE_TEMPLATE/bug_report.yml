@@ -1,0 +1,50 @@
+name: Bug report
+description: Something does not work the way it should
+labels: ["bug"]
+body:
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Steps to reproduce
+      description: The shortest way to make it happen again.
+      placeholder: |
+        1. Join with Java Edition 26.2
+        2. Open a chest
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: Flick version
+      description: Shown in the plugin list of the proxy console.
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: AquaRelay version
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: Backend server
+      description: Software and version behind the proxy, for example Altay 5.46.1 or BDS 1.26.70.
+
+  - type: textarea
+    attributes:
+      label: Logs
+      description: Proxy console output around the problem, with any stack trace.
+      render: text
+
+  - type: textarea
+    attributes:
+      label: Anything else
+      description: Screenshots, configs or mods on the Java client.
