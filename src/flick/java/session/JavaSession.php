@@ -195,12 +195,16 @@ final class JavaSession
 	{
 		if ($id === JavaProtocol::STATUS_S_REQUEST) {
 			$server = $this->edition->getServer();
-			$motd = $this->edition->getMotd();
-			$this->send((new PacketWriter(JavaProtocol::STATUS_C_RESPONSE))->string(json_encode([
+			$status = [
 				'version' => ['name' => JavaProtocol::VERSION_NAME, 'protocol' => JavaProtocol::VERSION],
-				'players' => ['max' => $server->getMaxPlayers(), 'online' => $server->getOnlinePlayerCount()],
-				'description' => ['text' => $motd],
-			], JSON_THROW_ON_ERROR)));
+				'players' => ['max' => $this->edition->getMaxPlayers(), 'online' => $server->getOnlinePlayerCount()],
+				'description' => ['text' => $this->edition->getMotd()],
+			];
+			$favicon = $this->edition->getFavicon();
+			if ($favicon !== null) {
+				$status['favicon'] = $favicon;
+			}
+			$this->send((new PacketWriter(JavaProtocol::STATUS_C_RESPONSE))->string(json_encode($status, JSON_THROW_ON_ERROR)));
 		} elseif ($id === JavaProtocol::STATUS_S_PING) {
 			$this->send((new PacketWriter(JavaProtocol::STATUS_C_PONG))->long($in->long()));
 			$this->close('Status ping done');
@@ -394,6 +398,7 @@ final class JavaSession
 	 */
 	public function finishConfiguration() : void
 	{
+		$this->send((new PacketWriter(JavaProtocol::CONFIG_C_CUSTOM_PAYLOAD))->string('minecraft:brand')->string($this->edition->getBrand()));
 		foreach ($this->edition->getRegistries()->getConfigurationPackets() as $packet) {
 			$this->sendRaw($packet);
 		}

@@ -8,8 +8,14 @@ java:
   port: 25565
   # Checks accounts with Mojang. Without it anyone can join with any name.
   online-mode: true
-  # Shown in the Java server list, uses the proxy motd when empty
+  # Shown in the Java server list, uses the proxy motd when empty. § colour codes work, \n starts the second line.
   motd: ""
+  # Player limit shown in the Java server list, 0 uses the proxy's
+  max-players: 0
+  # Server list icon, a 64x64 PNG. Relative paths start in this plugin's data folder.
+  icon: "server-icon.png"
+  # Server name the Java debug screen (F3) shows
+  brand: "Flick"
   # Packets bigger than this are compressed, -1 turns compression off
   compression-threshold: 256
   # Shows Bedrock players with their own skin instead of Steve or Alex. Java clients only load skins Mojang signed,

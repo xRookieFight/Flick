@@ -41,6 +41,7 @@ final class JavaProtocol
 	public const LOGIN_S_CUSTOM_QUERY_ANSWER = 0x02;
 	public const LOGIN_S_ACKNOWLEDGED = 0x03;
 
+	public const CONFIG_C_CUSTOM_PAYLOAD = 0x01;
 	public const CONFIG_C_DISCONNECT = 0x02;
 	public const CONFIG_C_FINISH = 0x03;
 	public const CONFIG_C_KEEP_ALIVE = 0x04;

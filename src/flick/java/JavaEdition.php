@@ -30,14 +30,23 @@ use flick\java\session\JavaRegistries;
 use flick\java\session\JavaSession;
 use flick\java\skin\SkinStore;
 use flick\java\translator\Translators;
+use function base64_encode;
 use function count;
+use function file_get_contents;
+use function getimagesizefromstring;
+use function is_file;
 use function is_string;
+use function rtrim;
+use function str_starts_with;
+use const IMAGETYPE_PNG;
 
 /**
  * Java Edition clients over TCP, configured by the java section of the config.
  */
 final class JavaEdition implements Edition
 {
+	private const ICON_SIZE = 64;
+
 	private ?JavaNetworkInterface $network = null;
 	private JavaRegistries $registries;
 	private BlockMapper $blocks;
@@ -53,6 +62,9 @@ final class JavaEdition implements Edition
 	private ?SkinStore $skins;
 	private int $compressionThreshold;
 	private string $motd;
+	private int $maxPlayers;
+	private ?string $favicon;
+	private string $brand;
 	private string $address;
 	private int $port;
 
@@ -66,6 +78,11 @@ final class JavaEdition implements Edition
 		$this->compressionThreshold = (int) ($config['compression-threshold'] ?? 256);
 		$motd = $config['motd'] ?? '';
 		$this->motd = is_string($motd) && $motd !== '' ? $motd : $flick->getServer()->getMotd();
+		$this->maxPlayers = (int) ($config['max-players'] ?? 0);
+		$brand = $config['brand'] ?? '';
+		$this->brand = is_string($brand) && $brand !== '' ? $brand : 'Flick';
+		$icon = $config['icon'] ?? 'server-icon.png';
+		$this->favicon = is_string($icon) && $icon !== '' ? $this->loadFavicon($icon) : null;
 		$this->address = (string) ($config['address'] ?? '0.0.0.0');
 		$this->port = (int) ($config['port'] ?? 25565);
 
@@ -229,5 +246,46 @@ final class JavaEdition implements Edition
 	public function getMotd() : string
 	{
 		return $this->motd;
+	}
+
+	/**
+	 * The Java server list limit, the proxy's when the config leaves it at 0.
+	 */
+	public function getMaxPlayers() : int
+	{
+		return $this->maxPlayers > 0 ? $this->maxPlayers : $this->flick->getServer()->getMaxPlayers();
+	}
+
+	/**
+	 * The server list icon as a data URI, null without one.
+	 */
+	public function getFavicon() : ?string
+	{
+		return $this->favicon;
+	}
+
+	/**
+	 * Shown as the server name in the Java debug screen.
+	 */
+	public function getBrand() : string
+	{
+		return $this->brand;
+	}
+
+	private function loadFavicon(string $path) : ?string
+	{
+		if (!str_starts_with($path, '/')) {
+			$path = rtrim($this->flick->getDataFolder(), '/') . '/' . $path;
+		}
+		if (!is_file($path)) {
+			return null;
+		}
+		$png = file_get_contents($path);
+		$size = $png === false ? false : getimagesizefromstring($png);
+		if ($size === false || $size[2] !== IMAGETYPE_PNG || $size[0] !== self::ICON_SIZE || $size[1] !== self::ICON_SIZE) {
+			$this->flick->getLogger()->warning("Flick: the server icon $path has to be a " . self::ICON_SIZE . 'x' . self::ICON_SIZE . ' PNG, it is not shown');
+			return null;
+		}
+		return 'data:image/png;base64,' . base64_encode($png);
 	}
 }

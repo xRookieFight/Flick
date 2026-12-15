@@ -166,6 +166,10 @@ while (microtime(true) < $deadline && !feof($stream)) {
 		}
 		if ($state === 'config') {
 			switch ($id) {
+				case JavaProtocol::CONFIG_C_CUSTOM_PAYLOAD:
+					$channel = $in->string();
+					echo "Plugin message $channel", $channel === 'minecraft:brand' ? ': ' . $in->string() : '', "\n";
+					break;
 				case JavaProtocol::CONFIG_C_DISCONNECT:
 					echo "Kicked in configuration: ", $in->nbt(), "\n";
 					exit(1);
