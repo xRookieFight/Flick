@@ -118,6 +118,8 @@ final class JavaProtocol
 	public const PLAY_C_TAKE_ITEM_ENTITY = 124;
 	public const PLAY_C_TELEPORT_ENTITY = 125;
 	public const PLAY_C_UPDATE_ATTRIBUTES = 131;
+	public const PLAY_C_CLEAR_DIALOG = 139;
+	public const PLAY_C_SHOW_DIALOG = 140;
 
 	public const PLAY_S_ACCEPT_TELEPORTATION = 0;
 	public const PLAY_S_ATTACK = 1;
@@ -152,4 +154,5 @@ final class JavaProtocol
 	public const PLAY_S_SWING = 63;
 	public const PLAY_S_USE_ITEM_ON = 66;
 	public const PLAY_S_USE_ITEM = 67;
+	public const PLAY_S_CUSTOM_CLICK_ACTION = 68;
 }

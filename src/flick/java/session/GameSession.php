@@ -78,6 +78,7 @@ final class GameSession implements BedrockPacketListener
 	private EntityTracker $entities;
 	private BossBarTracker $bossBars;
 	private ScoreboardTracker $scoreboard;
+	private FormTracker $forms;
 	private PlayerInventory $inventory;
 	/** @var string[] play packets that arrived while the client was still configuring */
 	private array $pending = [];
@@ -109,6 +110,7 @@ final class GameSession implements BedrockPacketListener
 		$this->entities = new EntityTracker($this);
 		$this->bossBars = new BossBarTracker($this);
 		$this->scoreboard = new ScoreboardTracker($this);
+		$this->forms = new FormTracker($this);
 		$this->inventory = new PlayerInventory($this);
 	}
 
@@ -130,6 +132,11 @@ final class GameSession implements BedrockPacketListener
 	public function getScoreboard() : ScoreboardTracker
 	{
 		return $this->scoreboard;
+	}
+
+	public function getForms() : FormTracker
+	{
+		return $this->forms;
 	}
 
 	public function getSession() : JavaSession
