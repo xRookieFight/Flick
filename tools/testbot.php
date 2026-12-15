@@ -111,6 +111,7 @@ $counts = [];
 $position = null;
 $deadline = microtime(true) + $seconds;
 $actionsDone = false;
+$resumeAt = 0.0;
 $sequence = 0;
 stream_set_timeout($stream, 0, 200000);
 
@@ -342,6 +343,12 @@ while (microtime(true) < $deadline && !feof($stream)) {
 				$score = $in->varInt();
 				echo "Score $owner in $objective = $score", $in->bool() ? ' as ' . $in->nbt() : '', "\n";
 				break;
+			case JavaProtocol::PLAY_C_SHOW_DIALOG:
+				echo "Dialog {$in->varInt()}: {$in->nbt()}\n";
+				break;
+			case JavaProtocol::PLAY_C_CLEAR_DIALOG:
+				echo "Dialog cleared\n";
+				break;
 			case JavaProtocol::PLAY_C_TAKE_ITEM_ENTITY:
 				echo "Entity {$in->varInt()} picked up by {$in->varInt()}\n";
 				break;
@@ -358,7 +365,10 @@ while (microtime(true) < $deadline && !feof($stream)) {
 	if (!$actionsDone && $state === 'play' && $position !== null && ($counts['chunks'] ?? 0) > 0) {
 		$actionsDone = true;
 		$send(new PacketWriter(JavaProtocol::PLAY_S_PLAYER_LOADED));
-		foreach ($actions as $action) {
+	}
+	if ($actionsDone) {
+		while ($actions !== [] && microtime(true) >= $resumeAt) {
+			$action = array_shift($actions);
 			[$verb, $arg] = array_pad(explode(':', $action, 2), 2, '');
 			switch ($verb) {
 				case 'chat':
@@ -393,7 +403,24 @@ while (microtime(true) < $deadline && !feof($stream)) {
 					$send((new PacketWriter(JavaProtocol::PLAY_S_CONTAINER_CLOSE))->varInt((int) $arg));
 					break;
 				case 'wait':
-					usleep((int) ((float) $arg * 1000000));
+					$resumeAt = microtime(true) + (float) $arg;
+					break;
+				case 'form':
+					// form:id key=i1 key=b0 key=f2.5 key=sText
+					$parts = explode(' ', $arg);
+					$payload = \pocketmine\nbt\tag\CompoundTag::create();
+					foreach (array_slice($parts, 1) as $pair) {
+						[$key, $value] = explode('=', $pair, 2);
+						$raw = substr($value, 1);
+						match ($value[0]) {
+							'i' => $payload->setInt($key, (int) $raw),
+							'b' => $payload->setByte($key, (int) $raw),
+							'f' => $payload->setFloat($key, (float) $raw),
+							default => $payload->setString($key, $raw),
+						};
+					}
+					$nbt = (new PacketWriter(0))->nbt($payload)->getData();
+					$send((new PacketWriter(JavaProtocol::PLAY_S_CUSTOM_CLICK_ACTION))->string($parts[0])->byteArray(substr($nbt, 1)));
 					break;
 				case 'walk':
 					for ($i = 1; $i <= 20; ++$i) {
