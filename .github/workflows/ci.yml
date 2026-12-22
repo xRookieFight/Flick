@@ -28,7 +28,7 @@ jobs:
           path: AquaRelay
 
       - name: Setup PHP
-        uses: shivammathur/setup-php@2.40.0
+        uses: shivammathur/setup-php@2.41.0
         with:
           php-version: ${{ env.PHP_VERSION }}
           extensions: gmp, sockets, openssl, zlib, mbstring
